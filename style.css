@@ -135,67 +135,47 @@ body {
 }
 .home-lb-trigger:active { transform: scale(0.96); }
 
-.home-lb-card {
-  width: 210px; border-radius: 20px; padding: 9px 11px 10px;
-  display: flex; flex-direction: column; gap: 6px;
+.home-lb-trigger .home-lb-card.lg-glass {
+  width: 190px; padding: 2px 0 0; border-radius: 0; gap: 8px;
+  background: none; border: 0; box-shadow: none; outline: 0;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  display: flex; flex-direction: column; text-align: right;
 }
-.home-lb-head {
-  display: flex; align-items: center; gap: 5px;
-}
-.home-lb-crown {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 13px; height: 13px; color: var(--gold);
-  filter: drop-shadow(0 0 8px rgba(255, 181, 71, 0.75));
-}
-.home-lb-crown svg { width: 12px; height: 12px; }
+.home-lb-card::before, .home-lb-card::after { display: none !important; }
+.home-lb-head { display: flex; justify-content: flex-end; }
+.home-lb-crown, .home-lb-live { display: none; }
 .home-lb-title {
-  font-size: 8.5px; font-weight: 900; letter-spacing: 0.22em; color: rgba(255, 255, 255, 0.88);
-  flex: 1;
+  flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.42em; margin-right: -0.42em;
+  color: rgba(255, 255, 255, 0.55); text-transform: uppercase;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
 }
-.home-lb-live {
-  width: 5.5px; height: 5.5px; border-radius: 99px;
-  background: var(--cyan);
-  box-shadow: 0 0 8px rgba(56, 230, 255, 0.95);
-  animation: livePulse 2.2s ease-in-out infinite;
-}
-@keyframes livePulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.78); }
-}
-
-.home-lb-rows {
-  display: flex; flex-direction: column; gap: 4px;
-}
+.home-lb-rows { display: flex; flex-direction: column; gap: 5px; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65); }
 .home-lb-row {
-  display: grid; grid-template-columns: 14px 1fr auto auto; align-items: center; gap: 5px;
-  padding: 3.5px 6px; border-radius: 9px;
-  background: rgba(255, 255, 255, 0.055);
-  font-size: 10.5px; line-height: 1.1;
-}
-.home-lb-row.r1 {
-  background: linear-gradient(90deg, rgba(255, 181, 71, 0.22), rgba(255, 79, 216, 0.10));
+  display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "name name rank" "score meta rank";
+  align-items: baseline; column-gap: 8px; row-gap: 0; padding: 0; background: none;
+  line-height: 1;
 }
 .home-lb-rank {
-  font-size: 9.5px; font-weight: 900; text-align: center; color: rgba(255, 255, 255, 0.6);
-  font-variant-numeric: tabular-nums;
+  grid-area: rank; font-size: 22px; font-weight: 200; letter-spacing: -0.04em; line-height: 0.9;
+  color: rgba(255, 255, 255, 0.4); font-variant-numeric: tabular-nums; text-align: right;
 }
-.home-lb-row.r1 .home-lb-rank { color: var(--gold); }
-.home-lb-row.r2 .home-lb-rank { color: #d8e6ff; }
-.home-lb-row.r3 .home-lb-rank { color: #ffa07a; }
+.home-lb-row.r1 .home-lb-rank { color: #fff; font-size: 30px; }
 .home-lb-name {
-  font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  grid-area: name; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;
+}
+.home-lb-row.r1 .home-lb-name { font-size: 14px; }
+.home-lb-score {
+  grid-area: score; font-size: 10px; font-weight: 500; letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums; color: var(--accent2, var(--cyan)); text-align: right; white-space: nowrap;
 }
 .home-lb-meta {
-  font-size: 7.5px; font-weight: 800; letter-spacing: 0.06em; color: rgba(56, 230, 255, 0.85);
-  white-space: nowrap;
-}
-.home-lb-score {
-  font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff;
-  white-space: nowrap;
+  grid-area: meta; font-size: 7.5px; font-weight: 600; letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.4); white-space: nowrap; text-align: right;
 }
 .home-lb-empty {
-  font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, 0.62);
-  padding: 4px 2px 2px;
+  font-size: 10px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
 }
 .lb-sound-bare svg, .lb-trophy-bare svg { width: 18px; height: 18px; }
 .lb-sound-bare.muted { color: rgba(255, 255, 255, 0.36); }
