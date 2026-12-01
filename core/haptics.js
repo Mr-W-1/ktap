@@ -23,10 +23,11 @@ function ensureIosSwitch() {
     const id = 'ktap-taptic-sw';
     const wrap = document.createElement('div');
     wrap.setAttribute('aria-hidden', 'true');
-    // Must stay painted inside the visible viewport with non-zero opacity so WebKit fires Taptic Engine!
+    // Keep inside visible viewport without `contain: strict` or `pointer-events: none` on the control itself
+    // so iOS Safari 18+ WebKit includes the native switch in its Taptic paint tree.
     wrap.style.cssText =
-      'position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;' +
-      'opacity:0.004;pointer-events:none;z-index:1;contain:strict;';
+      'position:fixed;left:0;bottom:0;width:1px;height:1px;overflow:hidden;' +
+      'opacity:0.01;z-index:0;';
 
     const input = document.createElement('input');
     input.type = 'checkbox';
@@ -34,12 +35,12 @@ function ensureIosSwitch() {
     input.setAttribute('switch', '');
     input.setAttribute('aria-hidden', 'true');
     input.tabIndex = -1;
-    input.style.cssText = 'margin:0;pointer-events:none;';
+    input.style.cssText = 'margin:0;';
 
     const label = document.createElement('label');
     label.htmlFor = id;
     label.setAttribute('aria-hidden', 'true');
-    label.style.cssText = 'display:block;width:2px;height:2px;pointer-events:none;';
+    label.style.cssText = 'display:block;width:1px;height:1px;';
 
     // Ensure synthetic label.click() never bubbles to window listeners or shifts focus
     const stop = (e) => e.stopPropagation();

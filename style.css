@@ -81,17 +81,19 @@ body {
 }
 .lb-top > * { pointer-events: auto; }
 
-.lb-sound-bare {
-  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+.lb-sound-bare, .lb-trophy-bare {
+  position: absolute; top: 50%; transform: translateY(-50%);
   width: 34px; height: 34px; padding: 0; border: 0; background: transparent;
   display: grid; place-items: center; cursor: pointer;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.76);
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55));
   transition: transform 0.24s var(--spring), color 0.18s ease, opacity 0.18s ease;
 }
-.lb-sound-bare svg { width: 18px; height: 18px; }
+.lb-sound-bare { right: 0; }
+.lb-trophy-bare { left: 0; }
+.lb-sound-bare svg, .lb-trophy-bare svg { width: 18px; height: 18px; }
 .lb-sound-bare.muted { color: rgba(255, 255, 255, 0.36); }
-.lb-sound-bare:active { transform: translateY(-50%) scale(0.86); color: #fff; }
+.lb-sound-bare:active, .lb-trophy-bare:active { transform: translateY(-50%) scale(0.86); color: #fff; }
 
 /* Bare hairline edge chevrons — NO bubble, NO circle, NO border! */
 .lb-arrows {
@@ -119,9 +121,12 @@ body {
   padding-bottom: 10px;
 }
 
-/* Compact Glisse SegmentedControl for difficulty */
+/* Compact Glisse SegmentedControl for 4 difficulty tiers (Easy / Normal / Hard / Insane) */
 .kt-diff-seg {
-  --lg-tab-width: 56px;
+  --lg-tab-width: 54px;
+}
+.kt-diff-seg.insane {
+  --lg-fill: #ff2e55;
 }
 
 /* Bottom Floating Controls over wet-asphalt reflection foreground */
@@ -372,3 +377,46 @@ body {
 .a2hs-actions {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px;
 }
+
+/* ───────────────────── Supabase Leaderboard & Score Submit UI ───────────────────── */
+.kt-submit-row {
+  width: 100%; display: flex; align-items: center; gap: 6px; margin-top: 2px;
+}
+.kt-name-input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 11px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(0, 0, 0, 0.32);
+  color: #fff; font-size: 12px; font-weight: 600; outline: none;
+  user-select: text; -webkit-user-select: text;
+}
+.kt-name-input:focus { border-color: var(--cyan); }
+.kt-name-input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.kt-post-btn { height: 34px !important; padding: 0 13px !important; flex-shrink: 0; }
+.kt-submit-err { font-size: 10px; color: #ff7a96; font-weight: 600; line-height: 1.25; }
+
+.kt-lb-card { max-width: 332px; gap: 11px; padding: 18px 16px; }
+.kt-lb-head {
+  width: 100%; display: flex; align-items: flex-start; justify-content: space-between; text-align: left; gap: 8px;
+}
+.kt-lb-song { font-size: 13px; font-weight: 800; color: #fff; margin-top: 2px; }
+.kt-lb-seg { --lg-tab-width: 58px; }
+.kt-lb-list {
+  width: 100%; max-height: 248px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+  padding: 2px 0; -webkit-overflow-scrolling: touch;
+}
+.kt-lb-row {
+  display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 8px;
+  padding: 7px 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.26);
+  font-size: 12px; text-align: left;
+}
+.kt-lb-row.top1 { background: rgba(255, 181, 71, 0.20); }
+.kt-lb-row.top2 { background: rgba(210, 224, 255, 0.14); }
+.kt-lb-row.top3 { background: rgba(255, 130, 96, 0.14); }
+.kt-lb-row.mine { background: rgba(56, 230, 255, 0.16); }
+.kt-lb-rank { font-weight: 900; color: rgba(255, 255, 255, 0.65); text-align: center; font-variant-numeric: tabular-nums; }
+.kt-lb-row.top1 .kt-lb-rank { color: var(--gold); }
+.kt-lb-name { font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-lb-grade { font-size: 10.5px; font-weight: 900; color: var(--cyan); }
+.kt-lb-score { font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.kt-lb-empty { font-size: 11.5px; color: rgba(255, 255, 255, 0.72); padding: 14px 8px; line-height: 1.45; }
+.kt-lb-hint { margin-top: 10px; font-size: 10.5px; color: rgba(255, 255, 255, 0.62); }
+.kt-lb-hint code { background: rgba(255, 255, 255, 0.12); padding: 1px 5px; border-radius: 5px; font-size: 10px; }

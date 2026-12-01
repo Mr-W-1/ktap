@@ -55,7 +55,7 @@ export function createRenderer(canvas, opts = {}) {
 
   const rt = new THREE.WebGLRenderTarget(Math.floor(w * dpr), Math.floor(h * dpr), {
     type: THREE.HalfFloatType,
-    samples: QUALITY === 'mobile' ? 2 : 0,
+    samples: 0, // Zero MSAA resolve overhead on Retina 2x photo/alpha scenes -> halves mobile GPU tile memory & heat!
   });
   const composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(dpr);

@@ -77,7 +77,8 @@ export const STATIONS = [
 ];
 
 export const DIFFICULTY = {
-  easy:   { label: 'EASY',   good: 0.20, perfect: 0.10, lead: 2.05 },
-  normal: { label: 'NORMAL', good: 0.16, perfect: 0.075, lead: 1.65 },
-  hard:   { label: 'HARD',   good: 0.12, perfect: 0.055, lead: 1.30 },
+  easy:   { label: 'EASY',   good: 0.20,  perfect: 0.10,  lead: 2.05 },
+  normal: { label: 'NORMAL', good: 0.16,  perfect: 0.075, lead: 1.65 },
+  hard:   { label: 'HARD',   good: 0.12,  perfect: 0.055, lead: 1.30 },
+  insane: { label: 'INSANE', good: 0.095, perfect: 0.044, lead: 1.05 },
 };

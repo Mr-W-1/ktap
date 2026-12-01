@@ -7,6 +7,10 @@ import { createRenderer, QUALITY } from './core/renderer.js';
 import { KAudio } from './core/audio.js';
 import { LobbySoundscape } from './core/lobby-audio.js';
 import { getBestScore } from './core/scores.js';
+import {
+  isLeaderboardConfigured, getPlayerName, setPlayerName,
+  fetchLeaderboard, submitLeaderboardScore,
+} from './core/leaderboard.js';
 import { haptics } from './core/haptics.js';
 import { STATIONS } from './data/songs.js';
 import { KTapLobby } from './lobby/lobby.js';
@@ -49,6 +53,39 @@ const lobby = new KTapLobby({ R, audio });
 let mode = 'lobby';
 let difficulty = 'normal';
 let starting = false;
+
+async function refreshLeaderboard(stationId, diffKey, force = false) {
+  if (!stationId) return;
+  ui?.patch({
+    leaderboard: {
+      open: true,
+      stationId,
+      diffKey,
+      loading: true,
+      configured: isLeaderboardConfigured(),
+      rows: ui?.get().leaderboard?.rows || [],
+      localBest: getBestScore(stationId, diffKey),
+      error: null,
+    },
+  });
+  const data = await fetchLeaderboard(stationId, diffKey, { force });
+  // Only apply if modal is still open on the same board
+  const cur = ui?.get().leaderboard;
+  if (cur?.open && cur.stationId === stationId && cur.diffKey === diffKey) {
+    ui?.patch({
+      leaderboard: {
+        open: true,
+        stationId,
+        diffKey,
+        loading: false,
+        configured: data.configured,
+        rows: data.rows,
+        localBest: data.localBest,
+        error: data.error,
+      },
+    });
+  }
+}
 
 // First-load Add-to-Home-Screen (A2HS) detection (hidden when already installed as PWA or previously dismissed)
 const A2HS_KEY = 'ktap_a2hs_dismissed_v1';
@@ -151,6 +188,10 @@ ui = mountKTapUI(
     bestScore: null,
     lobbyMuted: false,
     a2hs: { open: false, ios: isIOS, canInstall: false },
+    playerName: getPlayerName(),
+    sbConfigured: isLeaderboardConfigured(),
+    submitState: { status: 'idle', error: null },
+    leaderboard: { open: false, stationId: null, diffKey: 'normal', loading: false, configured: isLeaderboardConfigured(), rows: [], localBest: null, error: null },
     loading: false,
     paused: false,
     finished: false,
@@ -173,6 +214,52 @@ ui = mountKTapUI(
       audio.blip(1080, 0.04, 0.04);
       difficulty = d;
       syncLobbyUI();
+      const lb = ui.get().leaderboard;
+      if (lb?.open && lb.stationId) refreshLeaderboard(lb.stationId, d);
+    },
+    openLeaderboard(stationId, diffKey) {
+      wakeLobbyAudio();
+      haptics.ui();
+      audio.blip(1040, 0.045, 0.04);
+      const stId = stationId || lobby.currentStop?.station?.id;
+      const dk = diffKey || difficulty;
+      if (stId) refreshLeaderboard(stId, dk, true);
+    },
+    closeLeaderboard() {
+      haptics.ui();
+      ui.patch({ leaderboard: { ...ui.get().leaderboard, open: false } });
+    },
+    setLeaderboardDiff(dk) {
+      haptics.ui();
+      const lb = ui.get().leaderboard;
+      if (lb?.stationId) refreshLeaderboard(lb.stationId, dk);
+    },
+    setPlayerName(name) {
+      const clean = setPlayerName(name);
+      ui.patch({ playerName: clean });
+    },
+    async submitScore(nameInput) {
+      haptics.ui();
+      const res = ui.get().results;
+      if (!res) return;
+      const clean = setPlayerName(nameInput ?? ui.get().playerName);
+      ui.patch({ playerName: clean, submitState: { status: 'submitting', error: null } });
+      const out = await submitLeaderboardScore({
+        stationId: res.stationId,
+        diffKey: res.diffKey,
+        playerName: clean,
+        score: res.score,
+        acc: res.acc,
+        grade: res.grade,
+        maxCombo: res.maxCombo,
+        fullCombo: res.fullCombo,
+      });
+      if (out.ok) {
+        audio.blip(1420, 0.06, 0.04);
+        ui.patch({ submitState: { status: 'submitted', error: null } });
+      } else {
+        ui.patch({ submitState: { status: 'error', error: out.error || 'Failed to submit' } });
+      }
     },
     dismissA2HS() {
       haptics.ui();
@@ -204,6 +291,7 @@ ui = mountKTapUI(
       ui.patch({ lobbyMuted: lobbySound.muted });
     },
     playSong() {
+      ui.patch({ submitState: { status: 'idle', error: null } });
       launchSong(lobby.currentStop?.station);
     },
     pauseSong() {
@@ -216,6 +304,7 @@ ui = mountKTapUI(
     },
     restartSong() {
       audio.blip(1200, 0.04, 0.04);
+      ui.patch({ submitState: { status: 'idle', error: null } });
       songMode.restart();
     },
     exitSong() {
@@ -314,7 +403,7 @@ addEventListener('keydown', (e) => {
 
     const clock = new THREE.Clock();
     let frames = 0, acc = 0, fps = 60;
-    R.renderer.setAnimationLoop((now) => {
+    const tick = (now) => {
       const dt = Math.min(clock.getDelta(), 0.05);
       if (mode === 'song') {
         songMode.frame(dt, now);
@@ -331,6 +420,16 @@ addEventListener('keydown', (e) => {
           mode, stop: lobby.currentStop?.id, quality: QUALITY,
           calls: i.render.calls, triangles: i.render.triangles, textures: i.memory.textures, fps: +fps.toFixed(1),
         };
+      }
+    };
+    R.renderer.setAnimationLoop(tick);
+    // Thermal sleep: completely halt GPU rendering when tab/app is backgrounded or phone is locked!
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        R.renderer.setAnimationLoop(null);
+      } else {
+        clock.getDelta();
+        R.renderer.setAnimationLoop(tick);
       }
     });
   } catch (e) {

@@ -8,9 +8,10 @@ import { haptics } from '../core/haptics.js';
 
 const MAX_NOTES_ON_SCREEN = 48;
 const MAX_HOLDS_ON_SCREEN = 10;
-const HOLD_SEGS = 8;
+const HOLD_SEGS = 14;
 const HOLD_VERTS_PER = HOLD_SEGS * 6;
 const MAX_PARTICLES = 1400;
+const TRACK_TOL_LANES = 0.88; // Generous horizontal tracking tolerance (~0.88 lane width each side) for smooth snake curves
 const LANE_KEYS = [['KeyD', 'ArrowLeft'], ['KeyF', 'ArrowDown'], ['KeyJ', 'ArrowUp'], ['KeyK', 'ArrowRight']];
 
 function fsMesh(material) {
@@ -76,6 +77,7 @@ export class SongMode {
       uFlash: { value: [0, 0, 0, 0] }, uPress: { value: [0, 0, 0, 0] }, uLaneCol: { value: this.laneCol },
       uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) },
       uRipCol: { value: Array.from({ length: 8 }, () => new THREE.Vector3(1, 1, 1)) },
+      uHasRip: { value: 0 },
     };
     this.bgScene = new THREE.Scene();
     this.bgScene.add(fsMesh(new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: BG_FRAG, uniforms: this.bgUniforms, depthTest: false, depthWrite: false })));
@@ -165,7 +167,8 @@ export class SongMode {
     pg.setAttribute('aLife', new THREE.BufferAttribute(this.pLife, 1).setUsage(THREE.DynamicDrawUsage));
     pg.setAttribute('aType', new THREE.BufferAttribute(this.pType, 1).setUsage(THREE.DynamicDrawUsage));
     pg.setAttribute('aSeed', new THREE.BufferAttribute(this.pSeed, 1).setUsage(THREE.DynamicDrawUsage));
-    this.partGeo = pg; this.pNext = 0;
+    this.partGeo = pg; this.pNext = 0; this.pActiveMax = 0; this._pSpawnDirty = false;
+    pg.setDrawRange(0, 0);
     const partMat = new THREE.ShaderMaterial({
       vertexShader: PART_VERT, fragmentShader: PART_FRAG,
       uniforms: { uRes: this.bgUniforms.uRes, uDpr: this.bgUniforms.uDpr, uTime: this.bgUniforms.uTime },
@@ -224,57 +227,174 @@ export class SongMode {
     };
   }
 
+  // Smoothly sample a snake hold trail's expected floating-point lane (0..3) at any song timestamp `t`
+  _holdLaneAt(n, t) {
+    if (!n || n.dur <= 0) return n ? n.lane : 0;
+    const frac = clamp((t - n.time) / Math.max(0.001, n.dur), 0, 1);
+    const path = n.path;
+    if (path && path.length >= 2) {
+      if (frac <= path[0].frac) return path[0].lane;
+      const last = path[path.length - 1];
+      if (frac >= last.frac) return last.lane;
+      for (let i = 0; i < path.length - 1; i++) {
+        const a = path[i], b = path[i + 1];
+        if (frac >= a.frac && frac <= b.frac) {
+          const u = clamp((frac - a.frac) / Math.max(0.0001, b.frac - a.frac), 0, 1);
+          const s = u * u * (3 - 2 * u); // Smooth Hermite curve ease
+          return a.lane + (b.lane - a.lane) * s;
+        }
+      }
+      return last.lane;
+    }
+    if (n.endLane !== undefined && n.endLane !== n.lane) {
+      const s = frac * frac * (3 - 2 * frac);
+      return n.lane + (n.endLane - n.lane) * s;
+    }
+    return n.lane;
+  }
+
+  _laneXAtPad(laneFloat) {
+    return this.L.cx + (laneFloat - 1.5) * this.L.laneW;
+  }
+
+  _trackTolerancePx() {
+    return this.L ? this.L.laneW * TRACK_TOL_LANES : 85;
+  }
+
+  _isWithinSnakeTrack(n, t, px, py) {
+    if (!this.L) return true;
+    const targetLane = this._holdLaneAt(n, t);
+    const targetX = this._laneXAtPad(targetLane);
+    const dx = Math.abs(px - targetX);
+    if (dx > this._trackTolerancePx()) return false;
+    // Generous vertical envelope around the hit zone so comfortable thumb drift never unfairly drops
+    if (py !== undefined && py !== null && py < this.L.topY + (this.L.padY - this.L.topY) * 0.22) return false;
+    return true;
+  }
+
   _pop(node, text, cls) {
     if (!node) return;
     node.textContent = text;
     node.className = node.className.split(' ')[0] + (cls ? ' ' + cls : '');
-    node.classList.remove('kt-anim'); void node.offsetWidth; node.classList.add('kt-anim');
+    // Zero-reflow animation restart (avoids forced synchronous layout thrashing every hit!)
+    node.classList.remove('kt-anim');
+    requestAnimationFrame(() => node.classList.add('kt-anim'));
   }
 
-  // ───────────────────────────────────────────── input
+  // ───────────────────────────────────────────── input (independent multi-pointer tracking)
   _bindInput() {
-    this.touchLane = new Map();
+    // Independent pointer registry keyed by pointerId (Pointer Events API + synthetic negative IDs for keyboard/bot)
+    this.pointers = new Map();
+    this.boundHoldByPointer = new Map();
+    this.touchLane = this.pointers; // Backward-compatible alias
     this.held = [0, 0, 0, 0];
+
     const laneAt = (x, y) => {
       const L = this.L; if (!L) return -1;
-      if (y < L.topY + (L.padY - L.topY) * 0.35) return -1;
+      if (y < L.topY + (L.padY - L.topY) * 0.30) return -1;
       const f = clamp((y - L.topY) / (L.padY - L.topY), 0, 1.3);
       const spread = L.topSpread + (1 - L.topSpread) * f;
       const lx = (x - L.cx) / (L.laneW * spread);
       return clamp(Math.floor(lx + 2), 0, 3);
     };
+
     this._onDown = (e) => {
       if (!this.active || !this.ready || this.paused || this.finished) return;
       if (e.target.closest && e.target.closest('button, .lg-button, .lg-glass, label, input')) return;
       const lane = laneAt(e.clientX, e.clientY);
       if (lane < 0) return;
-      this.touchLane.set(e.pointerId, lane);
+
+      // Clean up any stale entry with the same pointerId before registering fresh touch
+      if (this.pointers.has(e.pointerId)) this._releasePointer(e.pointerId, e.clientX, e.clientY, true);
+
+      const ptr = {
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        lane,
+        boundNote: null,
+        isKey: false,
+      };
+      this.pointers.set(e.pointerId, ptr);
       // Fire _press (and iOS Taptic Engine switch) BEFORE preventDefault so WebKit preserves trusted user activation!
-      this._press(lane);
+      this._press(lane, e.pointerId, e.clientX, e.clientY);
       e.preventDefault();
     };
-    this._onUp = (e) => {
-      const lane = this.touchLane.get(e.pointerId);
-      if (lane === undefined) return;
-      this.touchLane.delete(e.pointerId);
-      this.held[lane] = Math.max(0, this.held[lane] - 1);
+
+    this._onMove = (e) => {
+      const ptr = this.pointers.get(e.pointerId);
+      if (!ptr) return;
+      ptr.x = e.clientX;
+      ptr.y = e.clientY;
+
+      // Update visual pad-press lane as finger traces across curving snake trails
+      const nextLane = laneAt(e.clientX, e.clientY);
+      if (nextLane >= 0 && nextLane !== ptr.lane) {
+        this.held[ptr.lane] = Math.max(0, this.held[ptr.lane] - 1);
+        ptr.lane = nextLane;
+        this.held[nextLane]++;
+      }
+
+      // Evaluate ONLY the snake hold bound to this specific pointerId (never interferes with other fingers!)
+      const n = this.boundHoldByPointer.get(e.pointerId);
+      if (n && n.holding && n.boundPointerId === e.pointerId && this.active && this.ready && !this.paused && !this.finished) {
+        const t = this.audio.time;
+        if (!this._isWithinSnakeTrack(n, t, ptr.x, ptr.y)) {
+          this._dropHold(n, 'drift');
+        }
+      }
     };
+
+    this._onUp = (e) => {
+      this._releasePointer(e.pointerId, e.clientX, e.clientY, e.type === 'pointercancel');
+    };
+
     this._onKey = (e) => {
       if (!this.active || !this.ready || e.repeat) return;
       if (e.code === 'Escape' || e.code === 'KeyP') { this.paused ? this.resume() : this.pause(); return; }
       const lane = LANE_KEYS.findIndex((k) => k.includes(e.code));
-      if (lane >= 0 && !this.paused && !this.finished) this._press(lane);
+      if (lane >= 0 && !this.paused && !this.finished) {
+        const pid = -(lane + 1);
+        const x = this._laneXAtPad(lane);
+        const y = this.L ? this.L.padY : 0;
+        this.pointers.set(pid, { pointerId: pid, x, y, lane, boundNote: null, isKey: true });
+        this._press(lane, pid, x, y);
+      }
     };
+
     this._onKeyUp = (e) => {
       const lane = LANE_KEYS.findIndex((k) => k.includes(e.code));
-      if (lane >= 0) this.held[lane] = Math.max(0, this.held[lane] - 1);
+      if (lane >= 0) {
+        const pid = -(lane + 1);
+        const n = this.boundHoldByPointer.get(pid);
+        // On keyboard play, track tail lane cleanly so players can still release on the beat
+        const releaseX = n ? this._laneXAtPad(this._holdLaneAt(n, this.audio.time)) : this._laneXAtPad(lane);
+        this._releasePointer(pid, releaseX, this.L ? this.L.padY : 0, false);
+      }
     };
+  }
+
+  _releasePointer(pointerId, px, py, cancelled = false) {
+    const ptr = this.pointers.get(pointerId);
+    if (!ptr) return;
+    this.pointers.delete(pointerId);
+    this.held[ptr.lane] = Math.max(0, this.held[ptr.lane] - 1);
+
+    const n = this.boundHoldByPointer.get(pointerId);
+    if (n && n.holding && n.boundPointerId === pointerId) {
+      this._releaseHold(n, px ?? ptr.x, py ?? ptr.y, cancelled);
+    } else {
+      this.boundHoldByPointer.delete(pointerId);
+    }
   }
 
   _attach() {
     addEventListener('pointerdown', this._onDown, { passive: false });
-    addEventListener('pointerup', this._onUp); addEventListener('pointercancel', this._onUp);
-    addEventListener('keydown', this._onKey); addEventListener('keyup', this._onKeyUp);
+    addEventListener('pointermove', this._onMove, { passive: true });
+    addEventListener('pointerup', this._onUp);
+    addEventListener('pointercancel', this._onUp);
+    addEventListener('keydown', this._onKey);
+    addEventListener('keyup', this._onKeyUp);
     this._onResize = () => this._resizeGL();
     addEventListener('resize', this._onResize);
     window.visualViewport?.addEventListener('resize', this._onResize);
@@ -282,8 +402,13 @@ export class SongMode {
     document.addEventListener('visibilitychange', this._onVis);
   }
   _detach() {
-    removeEventListener('pointerdown', this._onDown); removeEventListener('pointerup', this._onUp); removeEventListener('pointercancel', this._onUp);
-    removeEventListener('keydown', this._onKey); removeEventListener('keyup', this._onKeyUp); removeEventListener('resize', this._onResize);
+    removeEventListener('pointerdown', this._onDown);
+    removeEventListener('pointermove', this._onMove);
+    removeEventListener('pointerup', this._onUp);
+    removeEventListener('pointercancel', this._onUp);
+    removeEventListener('keydown', this._onKey);
+    removeEventListener('keyup', this._onKeyUp);
+    removeEventListener('resize', this._onResize);
     window.visualViewport?.removeEventListener('resize', this._onResize);
     document.removeEventListener('visibilitychange', this._onVis);
   }
@@ -349,7 +474,9 @@ export class SongMode {
     this.finished = false;
     this.paused = false;
     this.held = [0, 0, 0, 0];
-    this.touchLane.clear();
+    this.pointers.clear();
+    this.boundHoldByPointer.clear();
+    this._botPidSeq = -100;
     this._attach();
     this._resizeGL();
     this.onUiPatch({
@@ -366,7 +493,11 @@ export class SongMode {
     this.beatPulse = 0; this.caKick = 0; this.zoomKick = 0; this.missFlash = 0; this.shake = 0; this.dim = 0;
     this.beatIdx = 0;
     for (const r of this.ripples) r.set(0, 0, -99, 0);
+    this.bgUniforms.uHasRip.value = 0;
     this.pLife.fill(0);
+    this.pActiveMax = 0;
+    this._pSpawnDirty = false;
+    this.partGeo.setDrawRange(0, 0);
     const offset = Math.max(0, parseFloat(this.params.get('t') || '0') || 0);
     this.offset = offset;
     this.notes = this._buildNotes(offset);
@@ -426,33 +557,47 @@ export class SongMode {
     this.onExit?.();
   }
 
-  // Deterministic musical Hold Note builder: honors chart `dur` if supplied, and promotes well-spaced
-  // phrase/drop notes into fair, fun 0.55s–1.25s Touch-and-Hold ribbons across all songs!
+  // Deterministic musical Note + Curving Snake Hold + INSANE Chord/Stream builder with overlap validation!
   _buildNotes(offset) {
-    const raw = (this.chart.cues || [])
-      .filter((c) => c.time < this.end - 0.6 && c.time > offset + 0.5)
-      .map((c) => ({
-        lane: c.lane,
-        time: c.time,
-        dur: Number(c.dur) > 0.25 ? Number(c.dur) : 0,
-        endTime: c.time,
+    const makeNote = (lane, time, dur = 0, extra = {}) => {
+      const d = Number(dur) > 0.25 ? +Number(dur).toFixed(3) : 0;
+      const t = +time.toFixed(4);
+      const path = Array.isArray(extra.path) && extra.path.length >= 2
+        ? extra.path.map((pt) => ({ frac: clamp(Number(pt.frac), 0, 1), lane: clamp(Number(pt.lane), 0, 3) }))
+        : null;
+      const endLane = path ? path[path.length - 1].lane : (extra.endLane !== undefined ? clamp(Number(extra.endLane), 0, 3) : lane);
+      return {
+        lane,
+        endLane,
+        path,
+        time: t,
+        dur: d,
+        endTime: +(t + d).toFixed(4),
         done: false,
         hit: 0,
         holding: false,
+        boundPointerId: null,
+        curLane: lane,
+        releaseGrade: null,
         nextTick: 0,
         nextSpark: 0,
         headPerfect: true,
-      }));
+      };
+    };
+
+    const raw = (this.chart.cues || [])
+      .filter((c) => c.time < this.end - 0.6 && c.time > offset + 0.5)
+      .map((c) => makeNote(c.lane, c.time, c.dur || 0, c));
 
     const hasExplicitHolds = raw.some((n) => n.dur > 0);
     if (!hasExplicitHolds) {
       let lastHoldEnd = -99;
-      let sinceHold = 3; // Make sure an early phrase introduces a Hold Note within the first few seconds!
+      let sinceHold = 3;
+      let snakeCount = 0;
       for (let i = 0; i < raw.length - 1; i++) {
         const cur = raw[i];
         if (cur.time < lastHoldEnd + 0.45) { sinceHold++; continue; }
 
-        // Find next note in the same lane and overall next note
         const nextAny = raw[i + 1];
         let nextSameTime = this.end - 0.8;
         for (let j = i + 1; j < raw.length; j++) {
@@ -461,18 +606,37 @@ export class SongMode {
         const gapSame = nextSameTime - cur.time;
         const gapAny = nextAny.time - cur.time;
 
-        // Promote a crisp Touch-and-Hold when spacing is musical and completely fair for two thumbs!
         const wantsHold = (sinceHold >= 6 && gapSame >= 1.15 && gapAny >= 0.48) ||
                           (sinceHold >= 4 && gapAny >= 0.92 && gapSame >= 1.25);
         if (wantsHold) {
-          const maxDur = Math.min(1.25, gapSame - 0.42, this.end - 0.9 - cur.time);
-          // On Easy/Normal, keep single-focus holds (don't overlap other lanes unless Hard!)
-          const safeDur = this.diffKey === 'hard'
+          const maxDur = Math.min(1.30, gapSame - 0.42, this.end - 0.9 - cur.time);
+          const safeDur = (this.diffKey === 'hard' || this.diffKey === 'insane')
             ? maxDur
             : Math.min(maxDur, Math.max(0.55, gapAny * 0.88));
           if (safeDur >= 0.52) {
             cur.dur = +safeDur.toFixed(3);
-            lastHoldEnd = cur.time + cur.dur;
+            cur.endTime = +(cur.time + cur.dur).toFixed(4);
+            // Sculpt smooth, responsive curving snake trails on sustained holds (every 2nd hold on Easy/Normal, all on Hard/Insane)
+            if (cur.dur >= 0.54 && (this.diffKey === 'hard' || this.diffKey === 'insane' || snakeCount % 2 === 0)) {
+              const dir = cur.lane === 0 ? 1 : cur.lane === 3 ? -1 : (snakeCount % 2 === 0 ? 1 : -1);
+              const targetLane = clamp(cur.lane + dir, 0, 3);
+              if (cur.dur >= 1.05 && (this.diffKey === 'hard' || this.diffKey === 'insane')) {
+                cur.path = [
+                  { frac: 0.0, lane: cur.lane },
+                  { frac: 0.5, lane: targetLane },
+                  { frac: 1.0, lane: cur.lane },
+                ];
+                cur.endLane = cur.lane;
+              } else {
+                cur.path = [
+                  { frac: 0.0, lane: cur.lane },
+                  { frac: 1.0, lane: targetLane },
+                ];
+                cur.endLane = targetLane;
+              }
+            }
+            snakeCount++;
+            lastHoldEnd = cur.endTime;
             sinceHold = 0;
             continue;
           }
@@ -481,35 +645,178 @@ export class SongMode {
       }
     }
 
-    for (const n of raw) n.endTime = n.time + n.dur;
-    return raw;
+    // INSANE mode: inject thrilling 8th-note alternating streams & ergonomic 2-thumb power chords!
+    if (this.diffKey === 'insane') {
+      const extras = [];
+      const twinLane = (l) => (l === 0 ? 3 : l === 3 ? 0 : l === 1 ? 2 : 1);
+      for (let i = 0; i < raw.length - 1; i++) {
+        const cur = raw[i];
+        const nxt = raw[i + 1];
+        const gap = nxt.time - cur.time;
+
+        if (cur.dur === 0 && i > 2 && i % 6 === 0 && gap >= 0.34) {
+          extras.push(makeNote(twinLane(cur.lane), cur.time, 0));
+        }
+        if (cur.dur === 0 && gap >= 0.42 && gap <= 0.78 && i % 2 === 1) {
+          const midT = (cur.time + nxt.time) * 0.5;
+          const stepLane = (cur.lane + (i % 4 === 1 ? 1 : 3)) % 4;
+          const lane = stepLane === nxt.lane ? (stepLane + 1) % 4 : stepLane;
+          extras.push(makeNote(lane, midT, 0));
+        }
+      }
+      raw.push(...extras);
+    }
+
+    raw.sort((a, b) => a.time - b.time || a.lane - b.lane);
+    for (const n of raw) n.endTime = +(n.time + n.dur).toFixed(4);
+    return this._validateChartOverlaps(raw);
+  }
+
+  // Lightweight beatmap overlap validator: prevents normal tap notes (or other holds) from spawning
+  // directly inside an active snake trail's curving path & horizontal tracking radius at the same timestamp.
+  _validateChartOverlaps(notes) {
+    const SAFE_LANE_CLEARANCE = TRACK_TOL_LANES + 0.14; // ~1.02 lanes clear of active snake curve
+    const TIME_PAD_BEFORE = 0.14;
+    const TIME_PAD_AFTER = 0.18;
+    const activeHolds = [];
+    const out = [];
+    let relocated = 0;
+    let dropped = 0;
+
+    const conflictsWithHolds = (lane, time, holdsList) => {
+      for (const h of holdsList) {
+        if (time >= h.time - TIME_PAD_BEFORE && time <= h.endTime + TIME_PAD_AFTER) {
+          const hLane = this._holdLaneAt(h, clamp(time, h.time, h.endTime));
+          if (Math.abs(lane - hLane) < SAFE_LANE_CLEARANCE) return true;
+        }
+      }
+      return false;
+    };
+
+    const conflictsWithTap = (lane, time) => {
+      for (let i = out.length - 1; i >= 0; i--) {
+        const prev = out[i];
+        if (time - prev.time > 0.12) break;
+        if (prev.lane === lane) return true;
+      }
+      return false;
+    };
+
+    for (const n of notes) {
+      // Prune holds that ended well before this timestamp
+      while (activeHolds.length && activeHolds[0].endTime + TIME_PAD_AFTER < n.time - TIME_PAD_BEFORE) {
+        activeHolds.shift();
+      }
+
+      if (n.dur > 0) {
+        // Ensure max 2 simultaneous holds & no intersecting snake paths across sampled points
+        let holdOverlap = activeHolds.length >= 2;
+        if (!holdOverlap) {
+          for (const h of activeHolds) {
+            const t0 = Math.max(n.time, h.time);
+            const t1 = Math.min(n.endTime, h.endTime);
+            if (t1 >= t0 - TIME_PAD_BEFORE) {
+              for (let s = 0; s <= 6; s++) {
+                const st = t0 + (t1 - t0) * (s / 6);
+                if (Math.abs(this._holdLaneAt(n, st) - this._holdLaneAt(h, st)) < SAFE_LANE_CLEARANCE) {
+                  holdOverlap = true;
+                  break;
+                }
+              }
+            }
+            if (holdOverlap) break;
+          }
+        }
+        if (holdOverlap) {
+          // Safely convert overlapping hold into a clean tap note (relocated if needed) rather than creating an impossible crossing
+          n.dur = 0; n.path = null; n.endLane = n.lane; n.endTime = n.time;
+        }
+      }
+
+      if (n.dur === 0 && conflictsWithHolds(n.lane, n.time, activeHolds)) {
+        // Pick the farthest clear lane outside all active snake trails & existing taps at this beat
+        let bestLane = -1, bestDist = -1;
+        for (let cand = 0; cand < 4; cand++) {
+          if (conflictsWithHolds(cand, n.time, activeHolds) || conflictsWithTap(cand, n.time)) continue;
+          let minD = 9;
+          for (const h of activeHolds) {
+            if (n.time >= h.time - TIME_PAD_BEFORE && n.time <= h.endTime + TIME_PAD_AFTER) {
+              minD = Math.min(minD, Math.abs(cand - this._holdLaneAt(h, clamp(n.time, h.time, h.endTime))));
+            }
+          }
+          if (minD > bestDist) { bestDist = minD; bestLane = cand; }
+        }
+        if (bestLane >= 0) {
+          n.lane = bestLane;
+          n.endLane = bestLane;
+          relocated++;
+        } else {
+          dropped++;
+          continue;
+        }
+      }
+
+      if (n.dur === 0 && conflictsWithTap(n.lane, n.time)) {
+        dropped++;
+        continue;
+      }
+
+      out.push(n);
+      if (n.dur > 0) {
+        activeHolds.push(n);
+        activeHolds.sort((a, b) => a.endTime - b.endTime);
+      }
+    }
+
+    this._chartStats = {
+      total: out.length,
+      holds: out.filter((n) => n.dur > 0).length,
+      snakeHolds: out.filter((n) => n.dur > 0 && (n.path || n.endLane !== n.lane)).length,
+      relocated,
+      dropped,
+    };
+    return out;
   }
 
   // ───────────────────────────────────────────── gameplay
-  _press(lane) {
+  _press(lane, pointerId = null, px = null, py = null) {
     this.held[lane]++;
     this.pressVel[lane] += 10;
     const t = this.audio.time;
+    const pressX = px !== null ? px : this._laneXAtPad(lane);
+    const tolPx = this._trackTolerancePx();
+
     let best = null, bestD = 9;
     for (let i = this.noteHead; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.time - t > this.diff.good + 0.05) break;
-      if (n.done || n.holding || n.lane !== lane) continue;
+      if (n.done || n.holding) continue;
+      // Exact lane match for taps/holds, or generous head hit radius for touch pointerdown on hold starts
+      const laneMatch = n.lane === lane || (n.dur > 0 && Math.abs(pressX - this._laneXAtPad(n.lane)) <= tolPx * 0.85);
+      if (!laneMatch) continue;
       const d = Math.abs(n.time - t);
       if (d < bestD) { bestD = d; best = n; }
     }
+
     if (best && bestD <= this.diff.good) {
       const perfect = bestD <= this.diff.perfect;
       if (best.dur > 0) {
-        // Lock onto Touch-and-Hold ribbon!
+        // Bind this snake hold exclusively to the initiating pointerId!
         best.holding = true;
+        best.boundPointerId = pointerId;
+        best.curLane = best.lane;
         best.headPerfect = perfect;
         best.nextTick = t + 0.14;
         best.nextSpark = this.time;
-        this._judge(lane, perfect ? 'perfect' : 'good', { isHoldStart: true });
+        if (pointerId !== null) {
+          this.boundHoldByPointer.set(pointerId, best);
+          const ptr = this.pointers.get(pointerId);
+          if (ptr) ptr.boundNote = best;
+        }
+        this._judge(best.lane, perfect ? 'perfect' : 'good', { isHoldStart: true });
       } else {
         best.done = true; best.hit = 1; best.hitAt = this.time;
-        this._judge(lane, perfect ? 'perfect' : 'good');
+        this._judge(best.lane, perfect ? 'perfect' : 'good');
       }
     } else {
       const L = this.L;
@@ -524,9 +831,81 @@ export class SongMode {
     }
   }
 
+  _unbindHold(n) {
+    if (n.boundPointerId !== null && n.boundPointerId !== undefined) {
+      const ptr = this.pointers.get(n.boundPointerId);
+      if (ptr && ptr.boundNote === n) ptr.boundNote = null;
+      if (this.boundHoldByPointer.get(n.boundPointerId) === n) {
+        this.boundHoldByPointer.delete(n.boundPointerId);
+      }
+    }
+    n.boundPointerId = null;
+    n.holding = false;
+  }
+
+  _dropHold(n, reason = 'drift') {
+    if (!n.holding || n.done) return;
+    const t = this.audio.time;
+    const curLane = this._holdLaneAt(n, t);
+    const curX = this._laneXAtPad(curLane);
+    this._unbindHold(n);
+    n.done = true;
+    n.hit = -1;
+    n.hitAt = this.time;
+    n.releaseGrade = reason;
+    this._judge(clamp(Math.round(curLane), 0, 3), 'miss', { [reason]: true, x: curX });
+  }
+
+  // Scored Hold-Release Timing Judgment: evaluates pointerup against tap timing windows + tail tracking radius!
+  _releaseHold(n, ptrX, ptrY, cancelled = false) {
+    if (!n.holding || n.done) return;
+    const t = this.audio.time;
+    const tailLane = this._holdLaneAt(n, n.endTime);
+    const tailX = this._laneXAtPad(tailLane);
+    const padLane = clamp(Math.round(tailLane), 0, 3);
+    this._unbindHold(n);
+    n.done = true;
+
+    if (cancelled) {
+      n.hit = -1; n.hitAt = this.time; n.releaseGrade = 'miss';
+      this._judge(padLane, 'miss', { x: tailX });
+      return;
+    }
+
+    const delta = t - n.endTime;         // < 0 early, > 0 late
+    const absD = Math.abs(delta);
+    const goodWin = this.diff.good * 1.35;
+    const inTailTrack = this._isWithinSnakeTrack(n, n.endTime, ptrX, ptrY);
+
+    if (!inTailTrack || absD > goodWin) {
+      n.hit = -1; n.hitAt = this.time;
+      n.releaseGrade = !inTailTrack ? 'drift' : (delta < 0 ? 'early' : 'late');
+      this._judge(padLane, 'miss', {
+        early: inTailTrack && delta < 0,
+        late: inTailTrack && delta > 0,
+        drift: !inTailTrack,
+        x: inTailTrack ? tailX : this._laneXAtPad(this._holdLaneAt(n, t)),
+      });
+      return;
+    }
+
+    n.hit = 1;
+    n.hitAt = this.time;
+    if (absD <= this.diff.perfect) {
+      n.releaseGrade = 'perfect';
+      this._judge(padLane, 'perfect', { isHoldRelease: true, releaseLabel: 'PERFECT', x: tailX });
+    } else if (absD <= this.diff.good) {
+      n.releaseGrade = 'great';
+      this._judge(padLane, 'good', { isHoldRelease: true, releaseLabel: 'GREAT', x: tailX });
+    } else {
+      n.releaseGrade = 'good';
+      this._judge(padLane, 'good', { isHoldRelease: true, isOuterGood: true, releaseLabel: 'GOOD', x: tailX });
+    }
+  }
+
   _judge(lane, kind, opts = {}) {
     const L = this.L;
-    const x = L.cx + (lane - 1.5) * L.laneW, y = L.padY;
+    const x = opts.x !== undefined ? opts.x : (L.cx + (lane - 1.5) * L.laneW), y = L.padY;
     if (kind === 'miss') {
       this.miss++; this.judged++;
       if (this.combo >= 10) {
@@ -535,27 +914,34 @@ export class SongMode {
       }
       this.combo = 0; this.missFlash = 1; this.shake = Math.max(this.shake, 0.5);
       this._setFever(false);
-      this._pop(this.hud.judge, opts.early ? 'EARLY' : 'MISS', 'miss');
+      const missTxt = opts.early ? 'EARLY' : opts.late ? 'LATE' : 'MISS';
+      this._pop(this.hud.judge, missTxt, 'miss');
       this._updateCombo();
       return;
     }
     const perfect = kind === 'perfect';
+    const isRelease = Boolean(opts.isHoldRelease || opts.isHoldClear);
     perfect ? this.perfect++ : this.good++;
     this.judged++;
     this.combo++; this.maxCombo = Math.max(this.maxCombo, this.combo);
     const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
-    const basePts = opts.isHoldClear ? (perfect ? 450 : 240) : (perfect ? 300 : 120);
+    const basePts = isRelease
+      ? (perfect ? 450 : (opts.isOuterGood ? 150 : 280))
+      : (perfect ? 300 : 120);
     this.score += basePts * mult;
-    this.flash[lane] = opts.isHoldClear ? 1.35 : (perfect ? 1.15 : 0.72);
-    this.pressVel[lane] += opts.isHoldClear ? 9.5 : (perfect ? 7.5 : 4.0);
-    this._ripple(x, y, opts.isHoldClear ? 1.45 : (perfect ? 1.15 : 0.70), this.laneCol[lane]);
-    this._burst(x, y, lane, opts.isHoldClear ? 1.38 : (perfect ? 1.15 : 0.70));
-    this.caKick = Math.max(this.caKick, opts.isHoldClear ? 0.78 : (perfect ? 0.65 : 0.35));
-    this._pop(this.hud.judge, opts.isHoldStart ? 'HOLD' : (perfect ? 'PERFECT' : 'GREAT'), perfect ? 'perfect' : 'good');
-    this.audio.blip(opts.isHoldClear ? 1560 : (perfect ? 1320 : 990), opts.isHoldClear ? 0.08 : 0.05, 0.038);
-    this.audio.thump(opts.isHoldClear ? 0.12 : (perfect ? 0.095 : 0.065), opts.isHoldClear ? 168 : (perfect ? 140 : 112), 44);
+    this.flash[lane] = isRelease ? 1.35 : (perfect ? 1.15 : 0.72);
+    this.pressVel[lane] += isRelease ? 9.5 : (perfect ? 7.5 : 4.0);
+    this._ripple(x, y, isRelease ? 1.45 : (perfect ? 1.15 : 0.70), this.laneCol[lane]);
+    this._burst(x, y, lane, isRelease ? 1.38 : (perfect ? 1.15 : 0.70));
+    this.caKick = Math.max(this.caKick, isRelease ? 0.78 : (perfect ? 0.65 : 0.35));
+    const judgeTxt = opts.isHoldStart
+      ? 'HOLD'
+      : (opts.releaseLabel || (perfect ? 'PERFECT' : 'GREAT'));
+    this._pop(this.hud.judge, judgeTxt, perfect ? 'perfect' : 'good');
+    this.audio.blip(isRelease ? 1560 : (perfect ? 1320 : 990), isRelease ? 0.08 : 0.05, 0.038);
+    this.audio.thump(isRelease ? 0.12 : (perfect ? 0.095 : 0.065), isRelease ? 168 : (perfect ? 140 : 112), 44);
 
-    // Tactile haptics: milestone / fever > hold clear > 10-combo burst > hold start > Perfect/Great!
+    // Tactile haptics: milestone / fever > hold release > 10-combo burst > hold start > Perfect/Great!
     const triggeredFever = this.combo >= 40 && !this.feverOn;
     const isBigMilestone = this.combo > 0 && this.combo % 50 === 0;
     if (triggeredFever) {
@@ -563,7 +949,7 @@ export class SongMode {
       haptics.fever();
     } else if (isBigMilestone) {
       haptics.milestone();
-    } else if (opts.isHoldClear) {
+    } else if (isRelease) {
       haptics.holdClear();
     } else if (this.combo > 0 && this.combo % 10 === 0) {
       haptics.combo();
@@ -582,9 +968,9 @@ export class SongMode {
     this._updateCombo();
   }
 
-  _holdSparkle(lane) {
+  _holdSparkle(lane, xOverride = null) {
     const L = this.L;
-    const x = L.cx + (lane - 1.5) * L.laneW, y = L.padY;
+    const x = xOverride !== null ? xOverride : (L.cx + (lane - 1.5) * L.laneW), y = L.padY;
     const c = this.laneCol[lane];
     const cAlt = this.laneCol[(lane + 1) % 4];
     const white = new THREE.Vector3(1, 1, 1);
@@ -623,7 +1009,8 @@ export class SongMode {
       if (this.combo >= 3) {
         c.classList.add('show');
         if (this.hud.comboNum) this.hud.comboNum.textContent = this.combo;
-        c.classList.remove('kt-bump'); void c.offsetWidth; c.classList.add('kt-bump');
+        c.classList.remove('kt-bump');
+        requestAnimationFrame(() => c.classList.add('kt-bump'));
       } else c.classList.remove('show');
     }
     const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
@@ -638,12 +1025,14 @@ export class SongMode {
 
   _spawn(x, y, vx, vy, col, size, life, type, grav = 540, decay = 1.35) {
     const i = this.pNext++ % MAX_PARTICLES;
+    if (i + 1 > this.pActiveMax) this.pActiveMax = i + 1;
     this.pPos[i * 3] = x; this.pPos[i * 3 + 1] = y;
     this.pVel[i * 2] = vx; this.pVel[i * 2 + 1] = vy;
     this.pCol[i * 3] = col.x; this.pCol[i * 3 + 1] = col.y; this.pCol[i * 3 + 2] = col.z;
     this.pSize[i] = size; this.pLife[i] = life; this.pType[i] = type;
     this.pSeed[i] = Math.random();
     this.pGrav[i] = grav; this.pDecay[i] = decay;
+    this._pSpawnDirty = true;
   }
 
   _burst(x, y, lane, k) {
@@ -725,55 +1114,80 @@ export class SongMode {
         }
         this.beatIdx++;
       }
-      // Update active Touch-and-Hold notes: continuous sparkles, score/combo ticks, tactile pulses & completion burst!
+      // Update active Snake Hold trails: per-pointer tracking, continuous sparkles, score ticks & late release auto-resolve!
+      const lateReleaseLimit = this.diff.good * 1.35;
       for (let i = this.noteHead; i < this.notes.length; i++) {
         const n = this.notes[i];
         if (n.time > t + 0.1) break;
         if (!n.holding) continue;
-        const stillDown = this.held[n.lane] > 0 || this.bot;
-        const x = L.cx + (n.lane - 1.5) * L.laneW;
-        if (stillDown) {
-          this.flash[n.lane] = Math.max(this.flash[n.lane], 0.82);
-          this.press[n.lane] = Math.max(this.press[n.lane], 0.92);
-          if (this.time >= n.nextSpark) {
-            n.nextSpark = this.time + 0.036;
-            this._holdSparkle(n.lane);
+
+        const curLane = this._holdLaneAt(n, t);
+        n.curLane = curLane;
+        const padLane = clamp(Math.round(curLane), 0, 3);
+        const curX = this._laneXAtPad(curLane);
+
+        // Bot smoothly traces its bound virtual pointer along the snake curve and releases on beat!
+        if (this.bot && n.boundPointerId !== null && n.boundPointerId <= -100) {
+          const bPtr = this.pointers.get(n.boundPointerId);
+          if (bPtr) { bPtr.x = curX; bPtr.y = L.padY; }
+          if (t >= n.endTime) {
+            this._releasePointer(n.boundPointerId, curX, L.padY, false);
+            continue;
           }
-          if (t >= n.nextTick && t < n.endTime - 0.06) {
-            n.nextTick += 0.15;
-            this.combo++;
-            this.maxCombo = Math.max(this.maxCombo, this.combo);
-            const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
-            this.score += 80 * mult;
-            this.caKick = Math.max(this.caKick, 0.24);
-            this.audio.blip(780 + n.lane * 110, 0.03, 0.018, 'triangle');
-            this.audio.thump(0.048, 96, 42);
-            haptics.holdTick();
-            this._spawn(x, L.padY, 0, 0, this.laneCol[n.lane], L.padR * 1.45, 0.65, 2, 0, 3.2);
-            if (this.combo >= 40 && !this.feverOn) { this._setFever(true); haptics.fever(); }
-            this._updateCombo();
-          }
-          if (t >= n.endTime - 0.05) {
-            n.holding = false; n.done = true; n.hit = 1; n.hitAt = this.time;
-            this._judge(n.lane, n.headPerfect ? 'perfect' : 'good', { isHoldClear: true });
-          }
-        } else {
-          // Released finger before tail
-          const heldFrac = clamp((t - n.time) / Math.max(0.1, n.dur), 0, 1);
-          n.holding = false; n.done = true;
-          if (heldFrac >= 0.72 || n.endTime - t <= 0.18) {
-            n.hit = 1; n.hitAt = this.time;
-            this._judge(n.lane, heldFrac >= 0.88 ? 'perfect' : 'good', { isHoldClear: true });
-          } else {
-            n.hit = -1; n.hitAt = this.time;
-            this._judge(n.lane, 'miss', { early: true });
-          }
+        }
+
+        const ptr = n.boundPointerId !== null ? this.pointers.get(n.boundPointerId) : null;
+        if (!ptr) {
+          this._dropHold(n, 'early');
+          continue;
+        }
+
+        // Verify bound pointerId stays within the snake trail's horizontal tracking tolerance (non-keyboard touch/mouse)
+        if (!ptr.isKey && !this._isWithinSnakeTrack(n, t, ptr.x, ptr.y)) {
+          this._dropHold(n, 'drift');
+          continue;
+        }
+
+        // Auto-resolve if player holds past the late release timing window without lifting!
+        if (t > n.endTime + lateReleaseLimit) {
+          const tailLane = this._holdLaneAt(n, n.endTime);
+          const tailPad = clamp(Math.round(tailLane), 0, 3);
+          const tailX = this._laneXAtPad(tailLane);
+          this._unbindHold(n);
+          n.done = true;
+          n.hit = -1;
+          n.hitAt = this.time;
+          n.releaseGrade = 'late';
+          this._judge(tailPad, 'miss', { late: true, x: tailX });
+          continue;
+        }
+
+        // Sustaining cleanly along the snake curve — preserve all existing active hold effects!
+        this.flash[padLane] = Math.max(this.flash[padLane], 0.82);
+        this.press[padLane] = Math.max(this.press[padLane], 0.92);
+        if (this.time >= n.nextSpark) {
+          n.nextSpark = this.time + 0.036;
+          this._holdSparkle(n.lane, curX);
+        }
+        if (t >= n.nextTick && t < n.endTime - 0.05) {
+          n.nextTick += 0.15;
+          this.combo++;
+          this.maxCombo = Math.max(this.maxCombo, this.combo);
+          const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
+          this.score += 80 * mult;
+          this.caKick = Math.max(this.caKick, 0.24);
+          this.audio.blip(780 + padLane * 110, 0.03, 0.018, 'triangle');
+          this.audio.thump(0.048, 96, 42);
+          haptics.holdTick();
+          this._spawn(curX, L.padY, 0, 0, this.laneCol[n.lane], L.padR * 1.45, 0.65, 2, 0, 3.2);
+          if (this.combo >= 40 && !this.feverOn) { this._setFever(true); haptics.fever(); }
+          this._updateCombo();
         }
       }
 
       while (this.noteHead < this.notes.length) {
         const n = this.notes[this.noteHead];
-        if (n.holding) break; // Keep active hold inside the scan window until finished!
+        if (n.holding) break; // Keep active hold inside scan window until released or auto-resolved!
         if (!n.done && t - n.time > this.diff.good) {
           n.done = true; n.hit = -1; n.hitAt = this.time; this._judge(n.lane, 'miss');
         }
@@ -785,14 +1199,17 @@ export class SongMode {
           const n = this.notes[i];
           if (n.time > t) break;
           if (!n.done && !n.holding) {
-            this._press(n.lane);
-            const lane = n.lane;
-            const holdMs = n.dur > 0 ? Math.max(120, Math.round(n.dur * 1000)) : 80;
-            const tid = setTimeout(() => {
-              this._botTimers.delete(tid);
-              this.held[lane] = Math.max(0, this.held[lane] - 1);
-            }, holdMs);
-            this._botTimers.add(tid);
+            const bPid = --this._botPidSeq;
+            const bx = this._laneXAtPad(n.lane);
+            this.pointers.set(bPid, { pointerId: bPid, x: bx, y: L.padY, lane: n.lane, boundNote: null, isKey: false });
+            this._press(n.lane, bPid, bx, L.padY);
+            if (n.dur <= 0) {
+              const tid = setTimeout(() => {
+                this._botTimers.delete(tid);
+                this._releasePointer(bPid, bx, L.padY, false);
+              }, 80);
+              this._botTimers.add(tid);
+            }
           }
         }
       }
@@ -832,11 +1249,12 @@ export class SongMode {
         const uu = 1 - dtN / lead;
         if (n.hit === -1) { alpha = Math.max(0, 1 - (this.time - n.hitAt) * 4); if (alpha <= 0) continue; }
         if (dtN > 0) this.glowLane[n.lane] = Math.max(this.glowLane[n.lane], smooth(0.48, 0, dtN));
-        if (n.holding) this.glowLane[n.lane] = 1.0;
+        const activeLane = n.holding ? this._holdLaneAt(n, t) : n.lane;
+        if (n.holding) this.glowLane[clamp(Math.round(activeLane), 0, 3)] = 1.0;
 
         const c = this.laneCol[n.lane];
 
-        // Render Perspective Liquid Glass Hold Ribbon + glowing tail orb for Touch-and-Hold notes!
+        // Render Perspective Liquid Glass Hold Ribbon + glowing tail orb (exact existing shader & visual style!)
         if (n.dur > 0 && hi < MAX_HOLDS_ON_SCREEN * HOLD_VERTS_PER) {
           const uHead = n.holding ? 1.0 : clamp(uu, 0.0, 1.15);
           const uTail = clamp(1 - (n.endTime - t) / lead, 0.0, 1.02);
@@ -844,17 +1262,18 @@ export class SongMode {
             const ribAlpha = alpha * smooth(0.0, 0.09, uHead) * (n.hit === -1 ? 0.42 : 1.0);
             const activeF = n.holding ? 1.0 : 0.0;
             const heldProg = n.holding ? clamp((t - n.time) / Math.max(0.1, n.dur), 0, 1) : 0;
-            hi = this._writeHoldRibbon(hi, n.lane, uHead, uTail, c, activeF, ribAlpha, heldProg);
+            hi = this._writeHoldRibbon(hi, n, t, lead, uHead, uTail, c, activeF, ribAlpha, heldProg);
           }
-          // Glowing crystal tail orb gliding down the ribbon
-          if (uTail > 0.01 && uTail < 1.04 && gi < 4 + MAX_NOTES_ON_SCREEN - 1) {
-            const pt = this._notePos(n.lane, uTail);
+          // Glowing crystal tail orb gliding along the tail lane (release beat target!)
+          if (uTail > 0.01 && uTail < 1.08 && gi < 4 + MAX_NOTES_ON_SCREEN - 1) {
+            const tailLane = this._holdLaneAt(n, n.endTime);
+            const pt = this._notePos(tailLane, uTail);
             const ta = alpha * smooth(0.0, 0.08, uTail) * (n.hit === -1 ? 0.45 : 0.92);
             this._setGlass(gi++, pt.x, pt.y, L.padR * 0.46 * pt.s, c, n.holding ? 0.55 : 0.0, n.holding ? 1.0 : 0.55, 0, 1, ta);
           }
         }
 
-        const p = this._notePos(n.lane, n.holding ? 1.0 : uu);
+        const p = this._notePos(activeLane, n.holding ? 1.0 : uu);
         alpha *= smooth(0.0, 0.10, n.holding ? 1.0 : uu);
         const headR = n.holding ? L.padR * (0.86 + 0.07 * Math.sin(this.time * 28)) : L.padR * (n.dur > 0 ? 0.78 : 0.72) * p.s;
         this._setGlass(
@@ -879,17 +1298,38 @@ export class SongMode {
     this.glassGeo.instanceCount = gi;
     this.gCenter.needsUpdate = this.gRadius.needsUpdate = this.gTint.needsUpdate = this.gParams.needsUpdate = this.gAlpha.needsUpdate = true;
 
-    for (let i = 0; i < MAX_PARTICLES; i++) {
+    let hasRip = 0;
+    for (let i = 0; i < 8; i++) {
+      const r = this.ripples[i];
+      if (r.w > 0 && this.time - r.z >= 0 && this.time - r.z <= 1.8) { hasRip = 1; break; }
+    }
+    u.uHasRip.value = hasRip;
+
+    const drag = Math.exp(-dt * 2.0);
+    let hiAlive = 0;
+    for (let i = 0; i < this.pActiveMax; i++) {
       if (this.pLife[i] <= 0) continue;
-      this.pVel[i * 2] *= Math.exp(-dt * 2.0);
-      this.pVel[i * 2 + 1] = this.pVel[i * 2 + 1] * Math.exp(-dt * 2.0) + this.pGrav[i] * dt;
+      this.pVel[i * 2] *= drag;
+      this.pVel[i * 2 + 1] = this.pVel[i * 2 + 1] * drag + this.pGrav[i] * dt;
       this.pPos[i * 3] += this.pVel[i * 2] * dt; this.pPos[i * 3 + 1] += this.pVel[i * 2 + 1] * dt;
       this.pLife[i] -= dt * this.pDecay[i];
       if (this.pType[i] > 1.5 && this.pType[i] < 2.5) this.pSize[i] += dt * 310;
-      if (this.pLife[i] < 0) this.pLife[i] = 0;
+      if (this.pLife[i] <= 0) {
+        this.pLife[i] = 0;
+      } else {
+        hiAlive = i + 1;
+      }
     }
-    const pa = this.partGeo.attributes;
-    pa.position.needsUpdate = pa.aColor.needsUpdate = pa.aSize.needsUpdate = pa.aLife.needsUpdate = pa.aType.needsUpdate = pa.aSeed.needsUpdate = true;
+    this.pActiveMax = hiAlive;
+    this.partGeo.setDrawRange(0, hiAlive);
+    if (hiAlive > 0 || this._pSpawnDirty) {
+      const pa = this.partGeo.attributes;
+      pa.position.needsUpdate = pa.aSize.needsUpdate = pa.aLife.needsUpdate = true;
+      if (this._pSpawnDirty) {
+        pa.aColor.needsUpdate = pa.aType.needsUpdate = pa.aSeed.needsUpdate = true;
+        this._pSpawnDirty = false;
+      }
+    }
 
     this.shownScore += (this.score - this.shownScore) * (1 - Math.exp(-dt * 12));
     if (this.hud.score) this.hud.score.textContent = String(Math.round(this.shownScore)).padStart(7, '0');
@@ -900,9 +1340,11 @@ export class SongMode {
     this._render();
   }
 
-  _writeHoldRibbon(vIdx, lane, uHead, uTail, c, active, alpha, heldProg) {
+  _writeHoldRibbon(vIdx, n, t, lead, uHead, uTail, c, active, alpha, heldProg) {
     const L = this.L;
     const widthMul = active > 0.5 ? 0.52 : 0.42;
+    const tHead = n.holding ? Math.max(t, n.time) : n.time;
+    const tTail = Math.min(n.endTime, t + lead);
     const pushVert = (x, y, u, v) => {
       this.hPos[vIdx * 3] = x; this.hPos[vIdx * 3 + 1] = y; this.hPos[vIdx * 3 + 2] = 0;
       this.hUv[vIdx * 2] = u; this.hUv[vIdx * 2 + 1] = v;
@@ -913,8 +1355,12 @@ export class SongMode {
     for (let s = 0; s < HOLD_SEGS; s++) {
       const f0 = s / HOLD_SEGS;
       const f1 = (s + 1) / HOLD_SEGS;
-      const p0 = this._notePos(lane, uHead + (uTail - uHead) * f0);
-      const p1 = this._notePos(lane, uHead + (uTail - uHead) * f1);
+      const u0 = uHead + (uTail - uHead) * f0;
+      const u1 = uHead + (uTail - uHead) * f1;
+      const l0 = this._holdLaneAt(n, tHead + (tTail - tHead) * f0);
+      const l1 = this._holdLaneAt(n, tHead + (tTail - tHead) * f1);
+      const p0 = this._notePos(l0, u0);
+      const p1 = this._notePos(l1, u1);
       const hw0 = L.padR * widthMul * p0.s;
       const hw1 = L.padR * widthMul * p1.s;
       pushVert(p0.x - hw0, p0.y, 0, f0);
@@ -976,7 +1422,12 @@ export class SongMode {
     });
     this.onScoreSaved?.(saved);
     const results = {
+      stationId: this.station.id,
+      diffKey: this.diffKey,
+      diffLabel: this.diff.label,
       score: this.score, perfect: this.perfect, good: this.good, miss: this.miss, maxCombo: this.maxCombo, grade,
+      acc: +acc.toFixed(1),
+      fullCombo: this.miss === 0,
       song: `${this.station.title} · ${this.station.artist}`,
       accText: `${acc.toFixed(1)}% ACCURACY`,
       isNewBest: saved.isNewBest,

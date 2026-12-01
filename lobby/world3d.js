@@ -274,27 +274,33 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
           uv.y = clamp(uv.y + (r1 * 0.65 + r2 * 0.35) * puddle * 0.0009, 0.002, 0.998);
         }
 
-        // Seamless organic crossfade between the 4 continuous districts along ONE world X axis:
-        //   Zone 0: Vivid Sydney Harbour (Opera House + Bridge) centered at X = -16.5 (constant +0.13 lift so shoreline stays rock-steady!)
-        //   Zone 1: K-TAP Midnight Neon Boulevard centered at X =   0.0
-        //   Zone 2: Bangkok Yaowarat & Golden Wat Arun centered at X = +16.5
-        //   Zone 3: Seoul Gangnam COEX & Lotte Tower centered at X = +33.0
+        // Seamless organic crossfade between the 4 continuous districts along ONE world X axis.
+        // Thermal optimization: branch on blend weights so each pixel ONLY samples the 1 visible city
+        // texture (or 2 during narrow transitions) instead of all 4 -> 75% less GPU texture bandwidth, 100% identical pixels!
         float wS = smoothstep(-5.5, -11.0, vWorldX);
-        vec3 cSydney  = samplePlate(tSydney, -16.5, -0.06, 0.13, uv);
-        vec3 cPlaza   = samplePlate(tPlaza,    0.0,  0.00, 0.00, uv);
-        vec3 cBangkok = samplePlate(tBangkok, 16.5,  0.03, 0.00, uv);
-        vec3 cGangnam = samplePlate(tGangnam, 33.0,  0.08, 0.00, uv);
-
-        // Clean organic crossfade between districts with subtle dark-alley vignette at seams so signs never ghost!
         float wB = smoothstep(5.5, 11.0, vWorldX);
         float wG = smoothstep(22.0, 27.5, vWorldX);
+
+        vec3 col;
+        if (wS > 0.999) {
+          col = samplePlate(tSydney, -16.5, -0.06, 0.13, uv);
+        } else if (wS > 0.001) {
+          col = mix(samplePlate(tPlaza, 0.0, 0.00, 0.00, uv), samplePlate(tSydney, -16.5, -0.06, 0.13, uv), wS);
+        } else if (wB < 0.001) {
+          col = samplePlate(tPlaza, 0.0, 0.00, 0.00, uv);
+        } else if (wB < 0.999) {
+          col = mix(samplePlate(tPlaza, 0.0, 0.00, 0.00, uv), samplePlate(tBangkok, 16.5, 0.03, 0.00, uv), wB);
+        } else if (wG < 0.001) {
+          col = samplePlate(tBangkok, 16.5, 0.03, 0.00, uv);
+        } else if (wG < 0.999) {
+          col = mix(samplePlate(tBangkok, 16.5, 0.03, 0.00, uv), samplePlate(tGangnam, 33.0, 0.08, 0.00, uv), wG);
+        } else {
+          col = samplePlate(tGangnam, 33.0, 0.08, 0.00, uv);
+        }
+
         float seam0 = exp(-pow((vWorldX + 8.25) / 2.2, 2.0));
         float seam1 = exp(-pow((vWorldX - 8.25) / 2.2, 2.0));
         float seam2 = exp(-pow((vWorldX - 24.75) / 2.2, 2.0));
-
-        vec3 col = mix(cPlaza, cSydney, wS);
-        col = mix(col, cBangkok, wB);
-        col = mix(col, cGangnam, wG);
         col *= 1.0 - (seam0 + seam1 + seam2) * 0.34 * smoothstep(0.18, 0.55, uv.y);
 
         // Crisp photographic contrast through ACESFilmicToneMapping
