@@ -1,0 +1,25 @@
+{
+  "name": "K-Tap · K-Pop Rhythm Stage",
+  "short_name": "K-Tap",
+  "description": "Mobile-first 3D K-Pop Rhythm Stage with Liquid Glass controls.",
+  "start_url": "/ktap/",
+  "scope": "/ktap/",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "portrait",
+  "background_color": "#06030d",
+  "theme_color": "#06030d",
+  "icons": [
+    {
+      "src": "./assets/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

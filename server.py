@@ -21,6 +21,7 @@ mimetypes.add_type("video/mp4", ".mp4")
 mimetypes.add_type("audio/mpeg", ".mp3")
 mimetypes.add_type("audio/wav", ".wav")
 mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/webp", ".webp")
 
 
@@ -47,9 +48,26 @@ class Handler(SimpleHTTPRequestHandler):
             return REPO_ROOT / "index.html"
         rel = clean.lstrip("/")
         target = (REPO_ROOT / rel).resolve()
-        return target if str(target).startswith(str(REPO_ROOT.resolve())) else None
+        if not str(target).startswith(str(REPO_ROOT.resolve())):
+            return None
+        if target.is_dir():
+            idx = target / "index.html"
+            return idx if idx.is_file() else None
+        return target
 
     def _serve_file(self, head_only: bool):
+        parsed = urlsplit(self.path)
+        clean = unquote(parsed.path)
+        if clean and clean != "/" and not clean.endswith("/"):
+            cand = (REPO_ROOT / clean.lstrip("/")).resolve()
+            if str(cand).startswith(str(REPO_ROOT.resolve())) and cand.is_dir():
+                loc = parsed.path + "/" + (f"?{parsed.query}" if parsed.query else "")
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", loc)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
         target = self._resolve_path(self.path)
         if target is None or not target.is_file():
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -113,15 +131,24 @@ class Handler(SimpleHTTPRequestHandler):
         self._serve_file(False)
 
 
+class QuietHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        import sys
+        err = sys.exc_info()[1]
+        if isinstance(err, (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
-    srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
+    srv = QuietHTTPServer(("0.0.0.0", args.port), Handler)
     ip = lan_ip()
-    print(f"\n  LaLaLisa + JENNIE · Bangkok After Dark")
-    print(f"  iPhone / LAN : http://{ip}:{args.port}/")
-    print(f"  Local Mac    : http://127.0.0.1:{args.port}/\n", flush=True)
+    print(f"\n  K-Tap Mobile (iPhone) : http://{ip}:{args.port}/ktap/")
+    print(f"  K-Tap Local Mac       : http://127.0.0.1:{args.port}/ktap/")
+    print(f"  Legacy PC Edition     : http://127.0.0.1:{args.port}/\n", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

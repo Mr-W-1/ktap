@@ -1,0 +1,374 @@
+/* K-Tap Layout & Typography over Genuine Glisse (glisse@1.0.1) Apple Liquid Glass UI */
+:root {
+  --pink: #ff4fd8;
+  --purple: #a65bff;
+  --blue: #4f7dff;
+  --cyan: #38e6ff;
+  --gold: #ffb547;
+  --accent: #ff4fd8;
+  --accent2: #38e6ff;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+
+html {
+  margin: 0; padding: 0; width: 100%; height: 100%; min-height: 100lvh;
+  background: #06030d; overflow: hidden;
+}
+
+body {
+  margin: 0; padding: 0; width: 100%; height: 100%; min-height: 100lvh;
+  background: transparent; color: #fff; overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Apple SD Gothic Neo", system-ui, sans-serif;
+  touch-action: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Full-bleed 100lvh WebGL canvas extends seamlessly UNDER the iOS Safari bottom bar & Home Indicator (zero black strip!) */
+#gl {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100lvh;
+  min-height: 100%;
+  display: block;
+}
+
+#ktap-ui-root {
+  position: fixed; inset: 0; height: 100dvh; z-index: 20; pointer-events: none;
+}
+
+/* ───────────────────── Boot Splash Loader ───────────────────── */
+#boot {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  background: radial-gradient(circle at 50% 42%, #1d0936 0%, #06030d 72%);
+  transition: opacity 0.42s ease, visibility 0.42s ease;
+}
+#boot.off { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-logo {
+  font-size: 42px; font-weight: 900; letter-spacing: 0.14em;
+  background: linear-gradient(90deg, var(--pink), var(--purple), var(--cyan));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 22px rgba(255, 79, 216, 0.55));
+}
+.boot-bar { width: 176px; height: 5px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#boot-fill {
+  width: 100%; height: 100%; transform-origin: left; transform: scaleX(0.08);
+  background: linear-gradient(90deg, var(--pink), var(--purple), var(--cyan));
+  transition: transform 0.25s ease;
+}
+#boot-msg { font-size: 10px; font-weight: 700; letter-spacing: 0.24em; color: rgba(235, 220, 255, 0.72); }
+
+/* ───────────────────── Lobby Layout (100% Authentic Glisse Controls!) ───────────────────── */
+#lobby-ui {
+  position: fixed; inset: 0; height: 100dvh; pointer-events: none;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: calc(var(--safe-t) + 10px) 12px calc(var(--safe-b) + 14px);
+}
+
+.lb-top {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 32px;
+  pointer-events: none;
+}
+.lb-top > * { pointer-events: auto; }
+
+.lb-sound-bare {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  width: 34px; height: 34px; padding: 0; border: 0; background: transparent;
+  display: grid; place-items: center; cursor: pointer;
+  color: rgba(255, 255, 255, 0.72);
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55));
+  transition: transform 0.24s var(--spring), color 0.18s ease, opacity 0.18s ease;
+}
+.lb-sound-bare svg { width: 18px; height: 18px; }
+.lb-sound-bare.muted { color: rgba(255, 255, 255, 0.36); }
+.lb-sound-bare:active { transform: translateY(-50%) scale(0.86); color: #fff; }
+
+/* Bare hairline edge chevrons — NO bubble, NO circle, NO border! */
+.lb-arrows {
+  position: fixed; left: 6px; right: 6px; top: 50%;
+  transform: translateY(-50%);
+  display: flex; justify-content: space-between; pointer-events: none; z-index: 22;
+}
+.lb-arrow-bare {
+  pointer-events: auto;
+  width: 36px; height: 48px; padding: 0; border: 0; background: transparent;
+  display: grid; place-items: center; cursor: pointer;
+  color: rgba(255, 255, 255, 0.72);
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55));
+  transition: transform 0.28s var(--spring), color 0.18s ease;
+}
+.lb-arrow-bare svg { width: 22px; height: 22px; }
+.lb-arrow-bare:active { transform: scale(0.84); color: #fff; }
+.lb-arrow-bare.gone { opacity: 0; pointer-events: none; }
+
+/* Whisper-clean swipe hint on Home */
+.home-swipe-hint {
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.28em;
+  color: rgba(255, 255, 255, 0.56);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+  padding-bottom: 10px;
+}
+
+/* Compact Glisse SegmentedControl for difficulty */
+.kt-diff-seg {
+  --lg-tab-width: 56px;
+}
+
+/* Bottom Floating Controls over wet-asphalt reflection foreground */
+.lb-bottom {
+  width: 100%; max-width: 348px; margin: 0 auto;
+  display: flex; flex-direction: column; align-items: center; gap: 9px;
+  pointer-events: none;
+}
+.lb-bottom > * { pointer-events: auto; }
+
+/* Compact Artist Track Pill + Genuine Glisse Play Button */
+.sc-action-row {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+}
+.sc-track-pill {
+  flex: 1; min-width: 0; height: 42px; border-radius: 999px; padding: 0 15px;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+}
+.sc-loc-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;
+}
+.sc-loc {
+  font-size: 8.5px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; line-height: 1.1;
+  white-space: nowrap;
+}
+.sc-best-tag {
+  font-size: 8px; font-weight: 800; letter-spacing: 0.08em; font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sc-best-tag.soon { color: rgba(155, 224, 255, 0.85); letter-spacing: 0.16em; }
+.sc-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sc-title {
+  font-size: 15px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff;
+}
+.sc-artist { font-size: 9px; font-weight: 800; letter-spacing: 0.14em; opacity: 0.78; flex-shrink: 0; color: #fff; }
+
+.kt-play-btn {
+  height: 42px !important; padding: 0 18px !important; border-radius: 999px !important;
+  font-weight: 700 !important; letter-spacing: 0.04em; flex-shrink: 0;
+}
+.kt-soon-btn { opacity: 0.84 !important; }
+
+/* Genuine Glisse TabBar — exact iOS 26 proportions & authentic photo-backdrop clarity! */
+.lb-tabbar-wrap {
+  display: flex; justify-content: center;
+}
+.kt-tabbar {
+  --lg-tab-width: 82px;
+  --lg-tab-height: 48px;
+  --lg-tab-inset: 4px;
+}
+
+/* ───────────────────── Song Mode Gameplay HUD (Genuine Glisse Controls) ───────────────────── */
+#song-ui {
+  position: fixed; inset: 0; z-index: 30; pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity 0.25s ease;
+}
+#song-ui.on { opacity: 1; visibility: visible; }
+
+.kt-top {
+  position: fixed; left: 10px; right: 10px; top: calc(var(--safe-t) + 8px);
+  display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 7px;
+  pointer-events: none;
+}
+.kt-top > * { pointer-events: auto; }
+.kt-pause-btn {
+  width: 34px !important; height: 34px !important; padding: 0 !important;
+}
+
+.kt-songpill {
+  height: 34px; border-radius: 999px; padding: 0 13px;
+  display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0;
+}
+.kt-songmeta { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.kt-songtitle { font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-songartist { font-size: 8px; font-weight: 700; letter-spacing: 0.10em; opacity: 0.78; line-height: 1; white-space: nowrap; flex-shrink: 0; }
+.kt-prog { height: 3px; border-radius: 99px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.kt-prog-fill {
+  width: 100%; height: 100%; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, var(--pink), var(--purple), var(--cyan));
+}
+
+.kt-scorebox {
+  height: 34px; border-radius: 999px; padding: 0 12px;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-end; min-width: 78px;
+}
+.kt-score { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.03em; line-height: 1.05; }
+.kt-acc { font-size: 8.5px; font-weight: 700; color: var(--cyan); font-variant-numeric: tabular-nums; line-height: 1.05; }
+
+.kt-mult {
+  position: fixed; right: 14px; top: calc(var(--safe-t) + 46px);
+  font-size: 12px; font-weight: 900; letter-spacing: 0.08em;
+  color: var(--pink); text-shadow: 0 0 14px rgba(255, 79, 216, 0.9);
+}
+
+/* Kinetic Combo & Judgement Popups */
+.kt-combo {
+  position: fixed; left: 50%; transform: translateX(-50%) scale(0.85);
+  text-align: center; opacity: 0; transition: opacity 0.2s, transform 0.24s var(--spring);
+}
+.kt-combo.show { opacity: 1; transform: translateX(-50%) scale(1); }
+.kt-combo.kt-bump { animation: comboBump 0.22s var(--spring); }
+@keyframes comboBump { 0% { transform: translateX(-50%) scale(1.24); } 100% { transform: translateX(-50%) scale(1); } }
+.kt-combo-num {
+  font-size: 50px; font-weight: 900; line-height: 0.92; letter-spacing: -0.03em;
+  background: linear-gradient(180deg, #ffffff 15%, #f5b8ff 65%, #66ecff 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 5px 18px rgba(255, 79, 216, 0.6));
+}
+.kt-combo-lbl { font-size: 9px; font-weight: 900; letter-spacing: 0.34em; color: rgba(255, 255, 255, 0.88); margin-top: 2px; }
+#song-ui.fever .kt-combo-num {
+  background: linear-gradient(180deg, #fff6b8 10%, #ff68df 55%, #38e6ff 100%);
+  -webkit-background-clip: text; background-clip: text;
+}
+
+.kt-judge {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  font-size: 20px; font-weight: 900; letter-spacing: 0.22em; opacity: 0;
+}
+.kt-judge.kt-anim { animation: judgePop 0.44s ease-out forwards; }
+@keyframes judgePop {
+  0% { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.76); }
+  25% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.12); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(0.96); }
+}
+.kt-judge.perfect {
+  background: linear-gradient(90deg, #ff70e4, #ffffff, #4ef0ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px rgba(56, 230, 255, 0.85));
+}
+.kt-judge.good { color: #ffe08a; text-shadow: 0 0 14px rgba(255, 195, 70, 0.75); }
+.kt-judge.miss { color: #ff587a; text-shadow: 0 0 14px rgba(255, 60, 100, 0.8); }
+
+.kt-banner {
+  position: fixed; left: 50%; top: 22%; transform: translateX(-50%);
+  font-size: 23px; font-weight: 900; letter-spacing: 0.18em; opacity: 0; white-space: nowrap;
+}
+.kt-banner.kt-anim { animation: bannerPop 1.05s var(--spring) forwards; }
+@keyframes bannerPop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
+  20% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+  78% { opacity: 1; transform: translateX(-50%) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(0.95); }
+}
+.kt-banner.fever, .kt-banner.milestone {
+  background: linear-gradient(90deg, var(--pink), #fff, var(--cyan));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 24px rgba(255, 79, 216, 0.85));
+}
+.kt-banner.bad { color: #ff6284; text-shadow: 0 0 18px rgba(255, 60, 100, 0.8); }
+
+.kt-count {
+  position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%);
+  font-size: 76px; font-weight: 900; letter-spacing: 0.04em; opacity: 0;
+  background: linear-gradient(180deg, #ffffff, #ff85e8, #38e6ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 28px rgba(255, 79, 216, 0.7));
+}
+.kt-count.kt-anim { animation: countPop 0.65s var(--spring) forwards; }
+@keyframes countPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+  30% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.75); }
+}
+
+/* Genuine Glisse Pause & Results Modal Sheets */
+.kt-sheet {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+  pointer-events: auto;
+}
+.kt-modal-card {
+  width: 100%; max-width: 296px; border-radius: 28px; padding: 22px 18px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+}
+.kt-modal-actions {
+  width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 4px;
+}
+.kt-modal-actions .lg-button { width: 100%; }
+.kt-card-kicker {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.28em; color: var(--cyan);
+}
+.kt-new-best {
+  padding: 2px 7px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--pink), var(--gold));
+  color: #10041c; font-size: 8.5px; font-weight: 900; letter-spacing: 0.14em;
+}
+.kt-grade {
+  font-size: 68px; font-weight: 900; line-height: 0.95;
+  background: linear-gradient(135deg, #fff, var(--pink), var(--cyan));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.kt-rsong { font-size: 12px; font-weight: 600; opacity: 0.84; }
+.kt-rscore { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.kt-rgrid {
+  width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  padding: 10px 6px; border-radius: 14px; background: rgba(0, 0, 0, 0.24);
+}
+.kt-rgrid b { display: block; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kt-rgrid span { font-size: 7.5px; font-weight: 700; letter-spacing: 0.10em; opacity: 0.72; }
+.kt-racc { font-size: 11px; font-weight: 800; letter-spacing: 0.16em; color: var(--cyan); }
+
+/* ───────────────────── First-Load Add-to-Home-Screen Glisse Prompt ───────────────────── */
+.a2hs-wrap {
+  position: fixed; left: 12px; right: 12px;
+  bottom: calc(var(--safe-b) + 66px);
+  z-index: 45; display: flex; justify-content: center; pointer-events: none;
+  animation: a2hsSlide 0.42s var(--spring) forwards;
+}
+@keyframes a2hsSlide {
+  from { opacity: 0; transform: translateY(18px) scale(0.95); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.a2hs-card {
+  pointer-events: auto;
+  width: 100%; max-width: 348px; border-radius: 22px; padding: 13px 14px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.a2hs-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.a2hs-brand {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+.a2hs-icon {
+  width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
+  box-shadow: 0 3px 12px rgba(255, 79, 216, 0.42);
+}
+.a2hs-title { font-size: 13px; font-weight: 800; line-height: 1.15; color: #fff; }
+.a2hs-sub { font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, 0.72); line-height: 1.25; }
+.a2hs-close {
+  width: 26px; height: 26px; padding: 0; border: 0; background: transparent;
+  color: rgba(255, 255, 255, 0.65); cursor: pointer; display: grid; place-items: center; flex-shrink: 0;
+}
+.a2hs-close svg { width: 16px; height: 16px; }
+.a2hs-steps {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.9);
+  padding: 7px 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.28);
+}
+.a2hs-share-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; color: var(--cyan); vertical-align: middle;
+}
+.a2hs-share-ico svg { width: 15px; height: 15px; }
+.a2hs-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+}
