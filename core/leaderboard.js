@@ -39,12 +39,14 @@ export function setPlayerName(name) {
 
 export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force = false } = {}) {
   const { url, key, ok } = resolveCreds();
-  const localBest = getBestScore(stationId, diffKey);
+  const isAllStations = !stationId || stationId === 'all';
+  const isAllDiffs = !diffKey || diffKey === 'all';
+  const localBest = !isAllStations && !isAllDiffs ? getBestScore(stationId, diffKey) : null;
   if (!ok) {
     return { configured: false, tableMissing: false, rows: [], localBest, error: null };
   }
 
-  const ck = `${stationId}:${diffKey}`;
+  const ck = `${stationId || 'all'}:${diffKey || 'all'}:${limit}`;
   const hit = cache.get(ck);
   if (!force && hit && Date.now() - hit.at < CACHE_MS) {
     return { configured: true, tableMissing: false, rows: hit.rows, localBest, error: null };
@@ -52,12 +54,13 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
 
   try {
     const qs = new URLSearchParams({
-      select: 'id,player_name,score,acc,grade,max_combo,full_combo,created_at',
-      station_id: `eq.${stationId}`,
-      difficulty: `eq.${diffKey}`,
+      select: 'id,player_name,station_id,difficulty,score,acc,grade,max_combo,full_combo,created_at',
       order: 'score.desc,acc.desc,created_at.asc',
       limit: String(limit),
     });
+    if (!isAllStations) qs.set('station_id', `eq.${stationId}`);
+    if (!isAllDiffs) qs.set('difficulty', `eq.${diffKey}`);
+
     const res = await fetch(`${url}/rest/v1/${TABLE}?${qs.toString()}`, {
       headers: makeHeaders(key, { Accept: 'application/json' }),
     });
@@ -74,6 +77,10 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
   } catch (err) {
     return { configured: true, tableMissing: false, rows: hit?.rows || [], localBest, error: err?.message || 'Network error' };
   }
+}
+
+export function fetchGlobalTop(limit = 3, force = false) {
+  return fetchLeaderboard('all', 'all', { limit, force });
 }
 
 export async function submitLeaderboardScore({ stationId, diffKey, playerName, score, acc, grade, maxCombo, fullCombo }) {
@@ -108,7 +115,7 @@ export async function submitLeaderboardScore({ stationId, diffKey, playerName, s
       }
       throw new Error(txt || `HTTP ${res.status}`);
     }
-    cache.delete(`${stationId}:${diffKey}`);
+    cache.clear();
     return { ok: true, configured: true, playerName: cleanName };
   } catch (err) {
     return { ok: false, configured: true, error: err?.message || 'Upload failed' };

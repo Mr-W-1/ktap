@@ -100,6 +100,103 @@ body {
   transition: transform 0.22s var(--spring), color 0.18s ease;
 }
 .lb-name-bare:active { transform: translateY(-50%) scale(0.92); color: #fff; }
+
+/* ── K✦TAP Home Top Row: Left handle + speaker, Top-Right Jewel Glisse Live Leaderboard! ── */
+.lb-home-top {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  pointer-events: none;
+}
+.lb-home-top > * { pointer-events: auto; }
+.lb-home-left {
+  display: flex; align-items: center; gap: 2px; padding-top: 2px;
+}
+.lb-name-chip {
+  height: 30px; padding: 0 4px; border: 0; background: transparent; cursor: pointer;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+  transition: transform 0.22s var(--spring), color 0.18s ease;
+}
+.lb-name-chip:active { transform: scale(0.92); color: #fff; }
+.lb-sound-inline {
+  width: 30px; height: 30px; padding: 0; border: 0; background: transparent; cursor: pointer;
+  display: grid; place-items: center;
+  color: rgba(255, 255, 255, 0.68);
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.6));
+  transition: transform 0.22s var(--spring), color 0.18s ease;
+}
+.lb-sound-inline svg { width: 16px; height: 16px; }
+.lb-sound-inline.muted { color: rgba(255, 255, 255, 0.34); }
+.lb-sound-inline:active { transform: scale(0.86); color: #fff; }
+
+.home-lb-trigger {
+  padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left;
+  transition: transform 0.26s var(--spring);
+}
+.home-lb-trigger:active { transform: scale(0.96); }
+
+.home-lb-card {
+  width: 210px; border-radius: 20px; padding: 9px 11px 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.home-lb-head {
+  display: flex; align-items: center; gap: 5px;
+}
+.home-lb-crown {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px; color: var(--gold);
+  filter: drop-shadow(0 0 8px rgba(255, 181, 71, 0.75));
+}
+.home-lb-crown svg { width: 12px; height: 12px; }
+.home-lb-title {
+  font-size: 8.5px; font-weight: 900; letter-spacing: 0.22em; color: rgba(255, 255, 255, 0.88);
+  flex: 1;
+}
+.home-lb-live {
+  width: 5.5px; height: 5.5px; border-radius: 99px;
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(56, 230, 255, 0.95);
+  animation: livePulse 2.2s ease-in-out infinite;
+}
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.78); }
+}
+
+.home-lb-rows {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.home-lb-row {
+  display: grid; grid-template-columns: 14px 1fr auto auto; align-items: center; gap: 5px;
+  padding: 3.5px 6px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.055);
+  font-size: 10.5px; line-height: 1.1;
+}
+.home-lb-row.r1 {
+  background: linear-gradient(90deg, rgba(255, 181, 71, 0.22), rgba(255, 79, 216, 0.10));
+}
+.home-lb-rank {
+  font-size: 9.5px; font-weight: 900; text-align: center; color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+.home-lb-row.r1 .home-lb-rank { color: var(--gold); }
+.home-lb-row.r2 .home-lb-rank { color: #d8e6ff; }
+.home-lb-row.r3 .home-lb-rank { color: #ffa07a; }
+.home-lb-name {
+  font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.home-lb-meta {
+  font-size: 7.5px; font-weight: 800; letter-spacing: 0.06em; color: rgba(56, 230, 255, 0.85);
+  white-space: nowrap;
+}
+.home-lb-score {
+  font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff;
+  white-space: nowrap;
+}
+.home-lb-empty {
+  font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, 0.62);
+  padding: 4px 2px 2px;
+}
 .lb-sound-bare svg, .lb-trophy-bare svg { width: 18px; height: 18px; }
 .lb-sound-bare.muted { color: rgba(255, 255, 255, 0.36); }
 .lb-sound-bare:active, .lb-trophy-bare:active { transform: translateY(-50%) scale(0.86); color: #fff; }
@@ -407,7 +504,24 @@ body {
   width: 100%; display: flex; align-items: flex-start; justify-content: space-between; text-align: left; gap: 8px;
 }
 .kt-lb-song { font-size: 13px; font-weight: 800; color: #fff; margin-top: 2px; }
-.kt-lb-seg { --lg-tab-width: 58px; }
+.kt-lb-seg { --lg-tab-width: 50px; }
+.kt-lb-stage-pills {
+  width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+}
+.kt-stage-pill {
+  height: 28px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.24); color: rgba(255, 255, 255, 0.72);
+  font-size: 10.5px; font-weight: 700; cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+.kt-stage-pill.on {
+  background: linear-gradient(90deg, rgba(255, 79, 216, 0.34), rgba(56, 230, 255, 0.28));
+  border-color: rgba(255, 255, 255, 0.38); color: #fff;
+}
+.kt-lb-subtag {
+  margin-left: 5px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em;
+  color: rgba(56, 230, 255, 0.78);
+}
 .kt-lb-list {
   width: 100%; max-height: 248px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
   padding: 2px 0; -webkit-overflow-scrolling: touch;

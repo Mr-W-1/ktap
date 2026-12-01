@@ -9,7 +9,7 @@ import { LobbySoundscape } from './core/lobby-audio.js';
 import { getBestScore } from './core/scores.js';
 import {
   isLeaderboardConfigured, getPlayerName, setPlayerName,
-  fetchLeaderboard, submitLeaderboardScore,
+  fetchLeaderboard, fetchGlobalTop, submitLeaderboardScore,
 } from './core/leaderboard.js';
 import { haptics } from './core/haptics.js';
 import { STATIONS } from './data/songs.js';
@@ -54,30 +54,41 @@ let mode = 'lobby';
 let difficulty = 'normal';
 let starting = false;
 
+async function refreshHomeBoard(force = false) {
+  const data = await fetchGlobalTop(3, force);
+  ui?.patch({
+    homeBoard: {
+      loading: false,
+      rows: data.rows || [],
+    },
+  });
+}
+
 async function refreshLeaderboard(stationId, diffKey, force = false) {
-  if (!stationId) return;
+  const stId = stationId || 'all';
+  const dk = diffKey || (stId === 'all' ? 'all' : difficulty);
   ui?.patch({
     leaderboard: {
       open: true,
-      stationId,
-      diffKey,
+      stationId: stId,
+      diffKey: dk,
       loading: true,
       configured: isLeaderboardConfigured(),
       tableMissing: false,
       rows: ui?.get().leaderboard?.rows || [],
-      localBest: getBestScore(stationId, diffKey),
+      localBest: stId !== 'all' && dk !== 'all' ? getBestScore(stId, dk) : null,
       error: null,
     },
   });
-  const data = await fetchLeaderboard(stationId, diffKey, { force });
+  const data = await fetchLeaderboard(stId, dk, { force });
   // Only apply if modal is still open on the same board
   const cur = ui?.get().leaderboard;
-  if (cur?.open && cur.stationId === stationId && cur.diffKey === diffKey) {
+  if (cur?.open && cur.stationId === stId && cur.diffKey === dk) {
     ui?.patch({
       leaderboard: {
         open: true,
-        stationId,
-        diffKey,
+        stationId: stId,
+        diffKey: dk,
         loading: false,
         configured: data.configured,
         tableMissing: Boolean(data.tableMissing),
@@ -203,6 +214,7 @@ async function autoSubmitResults(results) {
   });
   if (out.ok) {
     ui?.patch({ submitState: { status: 'submitted', error: null } });
+    refreshHomeBoard(true);
   } else {
     ui?.patch({ submitState: { status: 'error', error: out.error || null } });
   }
@@ -216,6 +228,7 @@ songMode.onExit = () => {
   mode = 'lobby';
   lobbySound.setActive(true);
   syncLobbyUI();
+  refreshHomeBoard(true);
 };
 
 // Mount Genuine Glisse@1.0.1 React UI directly over <canvas id="gl" data-glisse-backdrop>
@@ -235,7 +248,8 @@ ui = mountKTapUI(
     namePromptOpen: false,
     sbConfigured: isLeaderboardConfigured(),
     submitState: { status: 'idle', error: null },
-    leaderboard: { open: false, stationId: null, diffKey: 'normal', loading: false, configured: isLeaderboardConfigured(), tableMissing: false, rows: [], localBest: null, error: null },
+    homeBoard: { loading: true, rows: [] },
+    leaderboard: { open: false, stationId: 'all', diffKey: 'all', loading: false, configured: isLeaderboardConfigured(), tableMissing: false, rows: [], localBest: null, error: null },
     loading: false,
     paused: false,
     finished: false,
@@ -265,18 +279,23 @@ ui = mountKTapUI(
       wakeLobbyAudio();
       haptics.ui();
       audio.blip(1040, 0.045, 0.04);
-      const stId = stationId || lobby.currentStop?.station?.id;
-      const dk = diffKey || difficulty;
-      if (stId) refreshLeaderboard(stId, dk, true);
+      const stId = stationId || lobby.currentStop?.station?.id || 'all';
+      const dk = diffKey || (stId === 'all' ? 'all' : difficulty);
+      refreshLeaderboard(stId, dk, true);
     },
     closeLeaderboard() {
       haptics.ui();
       ui.patch({ leaderboard: { ...ui.get().leaderboard, open: false } });
     },
+    setLeaderboardStation(stId) {
+      haptics.ui();
+      const lb = ui.get().leaderboard;
+      refreshLeaderboard(stId, lb?.diffKey || 'all');
+    },
     setLeaderboardDiff(dk) {
       haptics.ui();
       const lb = ui.get().leaderboard;
-      if (lb?.stationId) refreshLeaderboard(lb.stationId, dk);
+      refreshLeaderboard(lb?.stationId || 'all', dk);
     },
     openNamePrompt() {
       wakeLobbyAudio();
@@ -321,6 +340,7 @@ ui = mountKTapUI(
       if (out.ok) {
         audio.blip(1420, 0.06, 0.04);
         ui.patch({ submitState: { status: 'submitted', error: null } });
+        refreshHomeBoard(true);
       } else {
         ui.patch({ submitState: { status: 'error', error: out.error || 'Failed to submit' } });
       }
@@ -440,6 +460,7 @@ addEventListener('keydown', (e) => {
       if (msg) bootMsg.textContent = msg;
     });
     syncLobbyUI();
+    refreshHomeBoard();
 
     const playId = new URLSearchParams(location.search).get('play');
     if (playId) {
