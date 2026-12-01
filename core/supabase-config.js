@@ -1,5 +1,3 @@
-// K-Tap Supabase Leaderboard Configuration
-// Paste your Supabase Project URL and Publishable / Anon public key below
-// (Supabase Dashboard -> Project Settings -> API) after running `supabase_schema.sql`.
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+// K-Tap Supabase Leaderboard Configuration (publishable frontend key — safe for GitHub Pages!)
+export const SUPABASE_URL = 'https://ydwgbfhbncukefhbjexr.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_zbdqRz5pLG1d73sFBUW6eQ_ZcUseyiC';

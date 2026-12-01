@@ -1420,7 +1420,6 @@ export class SongMode {
       maxCombo: this.maxCombo,
       miss: this.miss,
     });
-    this.onScoreSaved?.(saved);
     const results = {
       stationId: this.station.id,
       diffKey: this.diffKey,
@@ -1433,6 +1432,7 @@ export class SongMode {
       isNewBest: saved.isNewBest,
       best: saved.best,
     };
+    this.onScoreSaved?.(saved, results);
     this.onUiPatch({ finished: true, results });
     for (let i = 0; i < 4; i++) this._burst(this.L.cx + (i - 1.5) * this.L.laneW, this.L.H * 0.4, i, 1.2);
     this._ripple(this.L.cx, this.L.H * 0.4, 2, new THREE.Vector3(1, 0.8, 1));

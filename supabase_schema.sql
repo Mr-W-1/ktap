@@ -1,7 +1,7 @@
--- K-Tap Global Leaderboard Schema for Supabase
--- Paste this into your Supabase Dashboard -> SQL Editor -> Run!
+-- K-Tap Global Leaderboard Schema for Supabase (namespaced `ktap_scores` so it won't touch any existing tables!)
+-- Paste into Supabase Dashboard (ydwgbfhbncukefhbjexr) -> SQL Editor -> Run!
 
-create table if not exists public.scores (
+create table if not exists public.ktap_scores (
   id uuid primary key default gen_random_uuid(),
   station_id text not null check (station_id in ('straykids', 'lisa', 'jennie')),
   difficulty text not null check (difficulty in ('easy', 'normal', 'hard', 'insane')),
@@ -14,22 +14,22 @@ create table if not exists public.scores (
   created_at timestamptz not null default now()
 );
 
-create index if not exists scores_board_idx
-  on public.scores (station_id, difficulty, score desc, acc desc);
+create index if not exists ktap_scores_board_idx
+  on public.ktap_scores (station_id, difficulty, score desc, acc desc);
 
-alter table public.scores enable row level security;
+alter table public.ktap_scores enable row level security;
 
--- Public read access for all leaderboards
-drop policy if exists "Public read scores" on public.scores;
-create policy "Public read scores"
-  on public.scores for select
+-- Public read access for all K-Tap leaderboards
+drop policy if exists "KTap public read scores" on public.ktap_scores;
+create policy "KTap public read scores"
+  on public.ktap_scores for select
   to anon, authenticated
   using (true);
 
 -- Validated public score submissions
-drop policy if exists "Public insert scores" on public.scores;
-create policy "Public insert scores"
-  on public.scores for insert
+drop policy if exists "KTap public insert scores" on public.ktap_scores;
+create policy "KTap public insert scores"
+  on public.ktap_scores for insert
   to anon, authenticated
   with check (
     station_id in ('straykids', 'lisa', 'jennie')
@@ -37,3 +37,6 @@ create policy "Public insert scores"
     and char_length(trim(player_name)) between 1 and 16
     and score >= 0 and score <= 5000000
   );
+
+-- Refresh PostgREST schema cache immediately
+notify pgrst, 'reload schema';

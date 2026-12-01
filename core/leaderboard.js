@@ -1,7 +1,8 @@
-// Zero-dependency Supabase PostgREST Leaderboard Client for K-Tap (per song + difficulty).
+// Zero-dependency Supabase PostgREST Leaderboard Client for K-Tap (table: public.ktap_scores).
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase-config.js';
 import { getBestScore } from './scores.js';
 
+const TABLE = 'ktap_scores';
 const NAME_KEY = 'ktap_player_name_v1';
 const CACHE_MS = 15_000;
 const cache = new Map();
@@ -10,6 +11,13 @@ function resolveCreds() {
   const url = (SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const key = (SUPABASE_ANON_KEY || '').trim();
   return { url, key, ok: Boolean(url && key) };
+}
+
+function makeHeaders(key, extra = {}) {
+  const h = { apikey: key, ...extra };
+  // Include Bearer token for legacy JWT anon keys; publishable `sb_publishable_...` keys authenticate cleanly via `apikey`
+  if (key.startsWith('eyJ')) h.Authorization = `Bearer ${key}`;
+  return h;
 }
 
 export function isLeaderboardConfigured() {
@@ -22,7 +30,10 @@ export function getPlayerName() {
 
 export function setPlayerName(name) {
   const clean = String(name || '').replace(/[^\p{L}\p{N}_.\- ]/gu, '').trim().slice(0, 16);
-  try { localStorage.setItem(NAME_KEY, clean); } catch {}
+  try {
+    if (clean) localStorage.setItem(NAME_KEY, clean);
+    else localStorage.removeItem(NAME_KEY);
+  } catch {}
   return clean;
 }
 
@@ -30,13 +41,13 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
   const { url, key, ok } = resolveCreds();
   const localBest = getBestScore(stationId, diffKey);
   if (!ok) {
-    return { configured: false, rows: [], localBest, error: null };
+    return { configured: false, tableMissing: false, rows: [], localBest, error: null };
   }
 
   const ck = `${stationId}:${diffKey}`;
   const hit = cache.get(ck);
   if (!force && hit && Date.now() - hit.at < CACHE_MS) {
-    return { configured: true, rows: hit.rows, localBest, error: null };
+    return { configured: true, tableMissing: false, rows: hit.rows, localBest, error: null };
   }
 
   try {
@@ -47,19 +58,21 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
       order: 'score.desc,acc.desc,created_at.asc',
       limit: String(limit),
     });
-    const res = await fetch(`${url}/rest/v1/scores?${qs.toString()}`, {
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        Accept: 'application/json',
-      },
+    const res = await fetch(`${url}/rest/v1/${TABLE}?${qs.toString()}`, {
+      headers: makeHeaders(key, { Accept: 'application/json' }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      if (res.status === 404 || txt.includes('PGRST205') || txt.includes('does not exist')) {
+        return { configured: true, tableMissing: true, rows: [], localBest, error: null };
+      }
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
     const rows = await res.json();
     cache.set(ck, { at: Date.now(), rows });
-    return { configured: true, rows: Array.isArray(rows) ? rows : [], localBest, error: null };
+    return { configured: true, tableMissing: false, rows: Array.isArray(rows) ? rows : [], localBest, error: null };
   } catch (err) {
-    return { configured: true, rows: hit?.rows || [], localBest, error: err?.message || 'Network error' };
+    return { configured: true, tableMissing: false, rows: hit?.rows || [], localBest, error: err?.message || 'Network error' };
   }
 }
 
@@ -68,17 +81,15 @@ export async function submitLeaderboardScore({ stationId, diffKey, playerName, s
   if (!cleanName) return { ok: false, error: 'Enter a stage name first' };
 
   const { url, key, ok } = resolveCreds();
-  if (!ok) return { ok: false, configured: false, error: 'Add Supabase URL & anon key in core/supabase-config.js' };
+  if (!ok) return { ok: false, configured: false, error: 'Supabase not configured' };
 
   try {
-    const res = await fetch(`${url}/rest/v1/scores`, {
+    const res = await fetch(`${url}/rest/v1/${TABLE}`, {
       method: 'POST',
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
+      headers: makeHeaders(key, {
         'Content-Type': 'application/json',
         Prefer: 'return=minimal',
-      },
+      }),
       body: JSON.stringify({
         station_id: stationId,
         difficulty: diffKey,
@@ -92,6 +103,9 @@ export async function submitLeaderboardScore({ stationId, diffKey, playerName, s
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
+      if (res.status === 404 || txt.includes('PGRST205')) {
+        return { ok: false, configured: true, tableMissing: true, error: 'Run supabase_schema.sql in Supabase first' };
+      }
       throw new Error(txt || `HTTP ${res.status}`);
     }
     cache.delete(`${stationId}:${diffKey}`);

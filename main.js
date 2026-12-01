@@ -63,6 +63,7 @@ async function refreshLeaderboard(stationId, diffKey, force = false) {
       diffKey,
       loading: true,
       configured: isLeaderboardConfigured(),
+      tableMissing: false,
       rows: ui?.get().leaderboard?.rows || [],
       localBest: getBestScore(stationId, diffKey),
       error: null,
@@ -79,6 +80,7 @@ async function refreshLeaderboard(stationId, diffKey, force = false) {
         diffKey,
         loading: false,
         configured: data.configured,
+        tableMissing: Boolean(data.tableMissing),
         rows: data.rows,
         localBest: data.localBest,
         error: data.error,
@@ -168,7 +170,48 @@ async function launchSong(station) {
   }
 }
 
-songMode.onScoreSaved = () => syncLobbyUI();
+// First-load Stage Name + Add-to-Home-Screen sequencing (never overlap!)
+const NAME_SKIP_KEY = 'ktap_name_prompt_seen_v1';
+function shouldShowNamePrompt() {
+  if (getPlayerName()) return false;
+  try { if (sessionStorage.getItem(NAME_SKIP_KEY) === '1') return false; } catch {}
+  return true;
+}
+
+function maybeShowA2HS(delayMs = 550) {
+  if (!shouldShowA2HS()) return;
+  setTimeout(() => {
+    if (mode === 'lobby' && !ui?.get().namePromptOpen && shouldShowA2HS()) {
+      ui?.patch({ a2hs: { open: true, ios: isIOS, canInstall: Boolean(deferredInstallPrompt) } });
+    }
+  }, delayMs);
+}
+
+async function autoSubmitResults(results) {
+  const name = getPlayerName();
+  if (!name || !results || !isLeaderboardConfigured() || results.score <= 0) return;
+  ui?.patch({ submitState: { status: 'submitting', error: null } });
+  const out = await submitLeaderboardScore({
+    stationId: results.stationId,
+    diffKey: results.diffKey,
+    playerName: name,
+    score: results.score,
+    acc: results.acc,
+    grade: results.grade,
+    maxCombo: results.maxCombo,
+    fullCombo: results.fullCombo,
+  });
+  if (out.ok) {
+    ui?.patch({ submitState: { status: 'submitted', error: null } });
+  } else {
+    ui?.patch({ submitState: { status: 'error', error: out.error || null } });
+  }
+}
+
+songMode.onScoreSaved = (_saved, results) => {
+  syncLobbyUI();
+  if (results) autoSubmitResults(results);
+};
 songMode.onExit = () => {
   mode = 'lobby';
   lobbySound.setActive(true);
@@ -189,9 +232,10 @@ ui = mountKTapUI(
     lobbyMuted: false,
     a2hs: { open: false, ios: isIOS, canInstall: false },
     playerName: getPlayerName(),
+    namePromptOpen: false,
     sbConfigured: isLeaderboardConfigured(),
     submitState: { status: 'idle', error: null },
-    leaderboard: { open: false, stationId: null, diffKey: 'normal', loading: false, configured: isLeaderboardConfigured(), rows: [], localBest: null, error: null },
+    leaderboard: { open: false, stationId: null, diffKey: 'normal', loading: false, configured: isLeaderboardConfigured(), tableMissing: false, rows: [], localBest: null, error: null },
     loading: false,
     paused: false,
     finished: false,
@@ -233,6 +277,26 @@ ui = mountKTapUI(
       haptics.ui();
       const lb = ui.get().leaderboard;
       if (lb?.stationId) refreshLeaderboard(lb.stationId, dk);
+    },
+    openNamePrompt() {
+      wakeLobbyAudio();
+      haptics.ui();
+      ui.patch({ namePromptOpen: true, a2hs: { ...ui.get().a2hs, open: false } });
+    },
+    saveStageName(name) {
+      wakeLobbyAudio();
+      haptics.ui();
+      const clean = setPlayerName(name);
+      if (!clean) return;
+      audio.blip(1260, 0.055, 0.045);
+      ui.patch({ playerName: clean, namePromptOpen: false });
+      maybeShowA2HS(450);
+    },
+    skipStageName() {
+      haptics.ui();
+      try { sessionStorage.setItem(NAME_SKIP_KEY, '1'); } catch {}
+      ui.patch({ namePromptOpen: false });
+      maybeShowA2HS(450);
     },
     setPlayerName(name) {
       const clean = setPlayerName(name);
@@ -325,7 +389,7 @@ let dragT0 = 0;
 addEventListener('pointerdown', (e) => {
   if (mode !== 'lobby') return;
   wakeLobbyAudio();
-  if (e.target.closest('.lg-tab-bar, .lg-segmented, .lg-button, .lg-glass, button, [role="button"]')) return;
+  if (e.target.closest('.lg-tab-bar, .lg-segmented, .lg-button, .lg-glass, button, input, form, [role="button"]')) return;
   dragId = e.pointerId;
   dragX0 = e.clientX;
   dragT0 = performance.now();
@@ -356,6 +420,8 @@ addEventListener('pointercancel', endDrag);
 
 addEventListener('keydown', (e) => {
   if (mode !== 'lobby') return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   wakeLobbyAudio();
   if (e.code === 'ArrowRight') goStop(lobby.targetIdx + 1);
   else if (e.code === 'ArrowLeft') goStop(lobby.targetIdx - 1);
@@ -387,13 +453,15 @@ addEventListener('keydown', (e) => {
     } else {
       // If browser permits autoplay, begin the ambient night-city soundscape immediately; otherwise starts on first touch!
       lobbySound.ensureStarted();
-      // Prompt first-time visitors (not yet in standalone PWA) to add K-Tap to their Home Screen for fullscreen!
-      if (shouldShowA2HS()) {
+      // First-page onboarding: ask for Stage Name (saved to localStorage) first, then show Add-to-Home-Screen prompt!
+      if (shouldShowNamePrompt() && !new URLSearchParams(location.search).has('stop')) {
         setTimeout(() => {
-          if (mode === 'lobby' && shouldShowA2HS()) {
-            ui?.patch({ a2hs: { open: true, ios: isIOS, canInstall: Boolean(deferredInstallPrompt) } });
+          if (mode === 'lobby' && shouldShowNamePrompt()) {
+            ui?.patch({ namePromptOpen: true });
           }
-        }, 700);
+        }, 420);
+      } else {
+        maybeShowA2HS(700);
       }
     }
 
