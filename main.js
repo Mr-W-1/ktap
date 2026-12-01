@@ -97,7 +97,7 @@ function syncLobbyUI() {
 
 function wakeLobbyAudio() {
   audio.unlock();
-  if (mode === 'lobby') lobbySound.ensureStarted();
+  if (mode === 'lobby' && !starting) lobbySound.ensureStarted();
 }
 
 function goStop(idxOrId) {
@@ -112,14 +112,15 @@ function goStop(idxOrId) {
 async function launchSong(station) {
   if (starting || !station || station.comingSoon || !station.song) return;
   starting = true;
-  audio.unlock();
   lobbySound.setActive(false);
+  audio.unlock();
   audio.blip(1180, 0.08, 0.06);
   ui?.patch({ loading: true });
   try {
     const quick = new URLSearchParams(location.search).has('quick');
     await songMode.prepare(station, { difficulty, quick });
     mode = 'song';
+    lobbySound.setActive(false);
     await songMode.start();
   } catch (err) {
     console.error('[K-Tap] Failed to start song:', err);

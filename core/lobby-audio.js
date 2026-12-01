@@ -53,6 +53,8 @@ export class LobbySoundscape {
     this.started = false;
     this.active = true;
     this.muted = false;
+    this.connected = false;
+    this._discTimer = null;
     this.plazaProximity = 1.0;
     this.masterGain = null;
     this.cityGain = null;
@@ -61,6 +63,7 @@ export class LobbySoundscape {
   }
 
   async ensureStarted() {
+    if (!this.active) return;
     if (this.started) {
       this._syncGains();
       return;
@@ -69,12 +72,13 @@ export class LobbySoundscape {
     if (ctx.state !== 'running') {
       try { await ctx.resume(); } catch {}
     }
-    if (ctx.state !== 'running') return; // Wait for iOS gesture unlock
+    if (ctx.state !== 'running' || !this.active || this.started) return;
 
     try {
       const master = ctx.createGain();
-      master.gain.setValueAtTime(0.0001, ctx.currentTime);
+      master.gain.setValueAtTime(0.0, ctx.currentTime);
       master.connect(ctx.destination);
+      this.connected = true;
       this.masterGain = master;
 
       // 1. Wet-night city rain + distant skyline traffic bed
@@ -163,9 +167,27 @@ export class LobbySoundscape {
 
   _syncGains(ramp = 0.35) {
     if (!this.masterGain || !this.audio.ctx) return;
-    const now = this.audio.ctx.currentTime;
-    const target = this.active && !this.muted ? 1.0 : 0.0001;
+    const ctx = this.audio.ctx;
+    const now = ctx.currentTime;
+    const shouldPlay = this.active && !this.muted;
+    if (this._discTimer) { clearTimeout(this._discTimer); this._discTimer = null; }
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(target, now, Math.max(0.04, ramp * 0.35));
+    this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
+
+    if (shouldPlay) {
+      if (!this.connected) {
+        try { this.masterGain.connect(ctx.destination); this.connected = true; } catch {}
+      }
+      this.masterGain.gain.linearRampToValueAtTime(1.0, now + Math.max(0.08, ramp));
+    } else {
+      const fadeSec = Math.min(0.14, Math.max(0.04, ramp * 0.4));
+      this.masterGain.gain.linearRampToValueAtTime(0.0, now + fadeSec);
+      this._discTimer = setTimeout(() => {
+        this._discTimer = null;
+        if ((!this.active || this.muted) && this.connected && this.masterGain) {
+          try { this.masterGain.disconnect(); this.connected = false; } catch {}
+        }
+      }, Math.round(fadeSec * 1000) + 40);
+    }
   }
 }
