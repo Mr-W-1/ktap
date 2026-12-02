@@ -13,6 +13,13 @@ const HOLD_VERTS_PER = HOLD_SEGS * 6;
 const MAX_PARTICLES = 512;
 const TRACK_TOL_LANES = 0.88; // Generous horizontal tracking tolerance (~0.88 lane width each side) for smooth snake curves
 const LANE_KEYS = [['KeyD', 'ArrowLeft'], ['KeyF', 'ArrowDown'], ['KeyJ', 'ArrowUp'], ['KeyK', 'ArrowRight']];
+const MULT_TIERS = [
+  { min: 0,  mult: 1, tag: '',           cls: 't1' },
+  { min: 10, mult: 2, tag: 'GROOVE',     cls: 't2' },
+  { min: 25, mult: 3, tag: 'BLAZE',      cls: 't3' },
+  { min: 40, mult: 4, tag: 'FEVER',      cls: 't4' },
+  { min: 60, mult: 8, tag: 'HYPERDRIVE', cls: 't8' },
+];
 
 function fsMesh(material) {
   const g = new THREE.BufferGeometry();
@@ -72,7 +79,7 @@ export class SongMode {
     this.bgUniforms = {
       tSrc: { value: blank }, uSrcAspect: { value: 9 / 19.5 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) },
       uRes: { value: new THREE.Vector2(size.x, size.y) }, uDpr: { value: r.getPixelRatio() }, uTime: { value: 0 },
-      uZoom: { value: 1 }, uBeat: { value: 0 }, uCA: { value: 0 }, uFever: { value: 0 }, uDim: { value: 0 }, uMiss: { value: 0 }, uShake: { value: 0 },
+      uZoom: { value: 1 }, uBeat: { value: 0 }, uCA: { value: 0 }, uFever: { value: 0 }, uHyper: { value: 0 }, uDim: { value: 0 }, uMiss: { value: 0 }, uShake: { value: 0 },
       uTopY: { value: 200 }, uPadY: { value: 700 }, uCx: { value: 200 }, uLaneW: { value: 95 }, uTopSpread: { value: 0.36 }, uHw: { value: 1 },
       uFlash: { value: [0, 0, 0, 0] }, uPress: { value: [0, 0, 0, 0] }, uLaneCol: { value: this.laneCol },
       uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) },
@@ -104,7 +111,7 @@ export class SongMode {
     geo.instanceCount = 4;
     this.glassGeo = geo;
 
-    const gU = () => ({ tBg: { value: this.bgRT.texture }, uRes: this.bgUniforms.uRes, uDpr: this.bgUniforms.uDpr, uTime: this.bgUniforms.uTime, uFever: this.bgUniforms.uFever });
+    const gU = () => ({ tBg: { value: this.bgRT.texture }, uRes: this.bgUniforms.uRes, uDpr: this.bgUniforms.uDpr, uTime: this.bgUniforms.uTime, uFever: this.bgUniforms.uFever, uHyper: this.bgUniforms.uHyper });
     const premul = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
     this.glassMat = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -138,7 +145,7 @@ export class SongMode {
     hGeo.setDrawRange(0, 0);
     this.holdGeo = hGeo;
 
-    const hU = () => ({ uRes: this.bgUniforms.uRes, uDpr: this.bgUniforms.uDpr, uTime: this.bgUniforms.uTime, uFever: this.bgUniforms.uFever });
+    const hU = () => ({ uRes: this.bgUniforms.uRes, uDpr: this.bgUniforms.uDpr, uTime: this.bgUniforms.uTime, uFever: this.bgUniforms.uFever, uHyper: this.bgUniforms.uHyper });
     this.holdMat = new THREE.ShaderMaterial({
       vertexShader: HOLD_VERT, fragmentShader: HOLD_FRAG,
       uniforms: { ...hU(), uGlowPass: { value: 0 } },
@@ -484,16 +491,18 @@ export class SongMode {
       paused: false,
       finished: false,
       fever: false,
+      hyper: false,
       results: null,
       songMeta: { title: this.station.title, artist: `${this.station.artist} · ${this.diff.label}` },
     });
     this.score = 0; this.shownScore = 0; this.combo = 0; this.maxCombo = 0; this.perfect = 0; this.good = 0; this.miss = 0;
-    this.judged = 0; this.fever = 0; this.feverOn = false;
+    this.judged = 0; this.fever = 0; this.feverOn = false; this.hyper = 0; this.hyperOn = false; this.multIdx = 0;
     this.flash = [0, 0, 0, 0]; this.press = [0, 0, 0, 0]; this.pressVel = [0, 0, 0, 0]; this.glowLane = [0, 0, 0, 0];
     this.beatPulse = 0; this.caKick = 0; this.zoomKick = 0; this.missFlash = 0; this.shake = 0; this.dim = 0;
     this.beatIdx = 0;
     for (const r of this.ripples) r.set(0, 0, -99, 0);
     this.bgUniforms.uHasRip.value = 0;
+    this.bgUniforms.uHyper.value = 0;
     this.pLife.fill(0);
     this.pActiveMax = 0;
     this._pSpawnDirty = false;
@@ -506,7 +515,7 @@ export class SongMode {
     while (this.beatIdx < this.beats.length && this.beats[this.beatIdx] < offset) this.beatIdx++;
     if (this.hud.score) this.hud.score.textContent = '0000000';
     if (this.hud.acc) this.hud.acc.textContent = '100.0%';
-    if (this.hud.mult) this.hud.mult.textContent = '';
+    this._updateCombo();
     if (this.hud.progFill) this.hud.progFill.style.transform = 'scaleX(0)';
     this.hud.combo?.classList.remove('show');
     this._pop(this.hud.count, '3', 'go');
@@ -553,7 +562,7 @@ export class SongMode {
     this.video?.pause();
     this.active = false;
     this._detach();
-    this.onUiPatch({ paused: false, finished: false, fever: false });
+    this.onUiPatch({ paused: false, finished: false, fever: false, hyper: false });
     this.onExit?.();
   }
 
@@ -939,6 +948,8 @@ export class SongMode {
       }
       this.combo = 0; this.missFlash = 1; this.shake = Math.max(this.shake, 0.5);
       this._setFever(false);
+      this._setHyper(false);
+      this.multIdx = 0;
       const missTxt = opts.early ? 'EARLY' : opts.late ? 'LATE' : 'MISS';
       this._pop(this.hud.judge, missTxt, 'miss');
       this._updateCombo();
@@ -949,7 +960,7 @@ export class SongMode {
     perfect ? this.perfect++ : this.good++;
     this.judged++;
     this.combo++; this.maxCombo = Math.max(this.maxCombo, this.combo);
-    const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
+    const { mult } = this._multInfo();
     const basePts = isRelease
       ? (perfect ? 450 : (opts.isOuterGood ? 150 : 280))
       : (perfect ? 300 : 120);
@@ -966,22 +977,21 @@ export class SongMode {
     this.audio.blip(isRelease ? 1560 : (perfect ? 1320 : 990), isRelease ? 0.08 : 0.05, 0.038);
     this.audio.thump(isRelease ? 0.12 : (perfect ? 0.095 : 0.065), isRelease ? 168 : (perfect ? 140 : 112), 44);
 
-    // Tactile haptics: milestone / fever > hold release > 10-combo burst > hold start > Perfect/Great!
-    const triggeredFever = this.combo >= 40 && !this.feverOn;
-    const isBigMilestone = this.combo > 0 && this.combo % 50 === 0;
-    if (triggeredFever) {
-      this._setFever(true);
-      haptics.fever();
-    } else if (isBigMilestone) {
-      haptics.milestone();
-    } else if (isRelease) {
-      haptics.holdClear();
-    } else if (this.combo > 0 && this.combo % 10 === 0) {
-      haptics.combo();
-    } else if (opts.isHoldStart) {
-      haptics.holdStart();
-    } else {
-      perfect ? haptics.perfect() : haptics.great();
+    // Multiplier tier upgrades (×2 -> ×3 -> ×4 FEVER -> ⚡ ×8 HYPERDRIVE!) & milestone haptics
+    const tieredUp = this._checkTierUp();
+    const isBigMilestone = this.combo > 0 && this.combo % 50 === 0 && !tieredUp;
+    if (!tieredUp) {
+      if (isBigMilestone) {
+        haptics.milestone();
+      } else if (isRelease) {
+        haptics.holdClear();
+      } else if (this.combo > 0 && this.combo % 10 === 0) {
+        haptics.combo();
+      } else if (opts.isHoldStart) {
+        haptics.holdStart();
+      } else {
+        perfect ? haptics.perfect() : haptics.great();
+      }
     }
 
     if (isBigMilestone) {
@@ -1017,14 +1027,75 @@ export class SongMode {
     }
   }
 
+  _multInfo() {
+    let idx = 0;
+    for (let i = MULT_TIERS.length - 1; i >= 0; i--) {
+      if (this.combo >= MULT_TIERS[i].min) { idx = i; break; }
+    }
+    const cur = MULT_TIERS[idx];
+    const next = MULT_TIERS[idx + 1] || null;
+    const progress = next
+      ? clamp((this.combo - cur.min) / Math.max(1, next.min - cur.min), 0, 1)
+      : 1;
+    return { idx, ...cur, next, progress };
+  }
+
+  _checkTierUp() {
+    const info = this._multInfo();
+    if (info.idx <= this.multIdx) return false;
+    this.multIdx = info.idx;
+    const L = this.L;
+
+    if (info.mult >= 8) {
+      this._setFever(true);
+      this._setHyper(true);
+      haptics.milestone();
+      return true;
+    }
+    if (info.mult >= 4) {
+      this._setFever(true);
+      haptics.fever();
+      return true;
+    }
+    // ×2 GROOVE or ×3 BLAZE punchy celebration!
+    this._pop(this.hud.banner, `×${info.mult} ${info.tag}`, 'milestone');
+    this._ripple(L.cx, L.H * 0.52, info.mult === 3 ? 1.55 : 1.15, info.mult === 3 ? new THREE.Vector3(0.75, 0.45, 1) : new THREE.Vector3(0.22, 0.9, 1));
+    this.zoomKick = Math.max(this.zoomKick, 0.55);
+    this.audio.blip(info.mult === 3 ? 1568 : 1175, 0.09, 0.048, 'triangle');
+    haptics.combo();
+    return true;
+  }
+
   _setFever(on) {
     if (on === this.feverOn) return;
     this.feverOn = on;
     this.onUiPatch({ fever: on });
-    if (on) {
-      this._pop(this.hud.banner, 'FEVER ×2', 'fever');
-      this._ripple(this.L.cx, this.L.H * 0.5, 2.2, new THREE.Vector3(0.7, 0.9, 1));
+    if (on && !this.hyperOn) {
+      this._pop(this.hud.banner, 'FEVER ×4', 'fever');
+      this._ripple(this.L.cx, this.L.H * 0.5, 2.0, new THREE.Vector3(1.0, 0.35, 0.85));
+      this.audio.blip(1318, 0.08, 0.045, 'triangle');
+      setTimeout(() => this.audio.blip(1760, 0.11, 0.05, 'triangle'), 75);
       this.zoomKick = 1;
+    }
+  }
+
+  _setHyper(on) {
+    if (on === this.hyperOn) return;
+    this.hyperOn = on;
+    this.onUiPatch({ hyper: on });
+    if (on) {
+      const L = this.L;
+      this._pop(this.hud.banner, '⚡ HYPERDRIVE ×8', 'hyper');
+      this._ripple(L.cx, L.H * 0.46, 2.6, new THREE.Vector3(1.0, 0.88, 0.38));
+      this._ripple(L.cx, L.padY, 2.2, new THREE.Vector3(0.28, 0.94, 1.0));
+      for (let i = 0; i < 4; i++) this._burst(L.cx + (i - 1.5) * L.laneW, L.padY, i, 1.25);
+      this.zoomKick = 1.35;
+      this.shake = Math.max(this.shake, 0.85);
+      this.caKick = Math.max(this.caKick, 1.15);
+      // Celebratory 4-note K-Pop synth arpeggio fanfare!
+      [1046.5, 1318.5, 1568.0, 2093.0].forEach((hz, k) => {
+        setTimeout(() => this.audio.blip(hz, 0.10, 0.05, 'triangle'), k * 58);
+      });
     }
   }
 
@@ -1038,8 +1109,20 @@ export class SongMode {
         requestAnimationFrame(() => c.classList.add('kt-bump'));
       } else c.classList.remove('show');
     }
-    const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
-    if (this.hud.mult) this.hud.mult.textContent = mult > 1 ? `×${mult}` : '';
+    const info = this._multInfo();
+    const m = this.hud.mult;
+    if (m) {
+      const prevTier = m.dataset.tier || '';
+      m.dataset.tier = info.cls;
+      m.className = `kt-mult ${info.cls}`;
+      if (this.hud.multVal) this.hud.multVal.textContent = info.mult >= 8 ? '⚡×8' : `×${info.mult}`;
+      if (this.hud.multTag) this.hud.multTag.textContent = info.tag || `NEXT ×${info.next?.mult || 2}`;
+      if (this.hud.multFill) this.hud.multFill.style.transform = `scaleX(${info.progress.toFixed(3)})`;
+      if (prevTier && prevTier !== info.cls && info.mult > 1) {
+        m.classList.remove('kt-pop');
+        requestAnimationFrame(() => m.classList.add('kt-pop'));
+      }
+    }
   }
 
   _ripple(x, y, strength, col) {
@@ -1201,14 +1284,14 @@ export class SongMode {
           n.nextTick += 0.15;
           this.combo++;
           this.maxCombo = Math.max(this.maxCombo, this.combo);
-          const mult = (1 + Math.min(3, Math.floor(this.combo / 25))) * (this.feverOn ? 2 : 1);
+          const { mult } = this._multInfo();
           this.score += 80 * mult;
           this.caKick = Math.max(this.caKick, 0.24);
           this.audio.blip(780 + padLane * 110, 0.03, 0.018, 'triangle');
           this.audio.thump(0.048, 96, 42);
           haptics.holdTick();
           this._spawn(curX, L.padY, 0, 0, this.laneCol[n.lane], L.padR * 1.45, 0.65, 2, 0, 3.2);
-          if (this.combo >= 40 && !this.feverOn) { this._setFever(true); haptics.fever(); }
+          this._checkTierUp();
           this._updateCombo();
         }
       }
@@ -1257,10 +1340,12 @@ export class SongMode {
     this.beatPulse *= Math.exp(-dt * 6); this.caKick *= Math.exp(-dt * 7); this.zoomKick *= Math.exp(-dt * 4);
     this.missFlash *= Math.exp(-dt * 6); this.shake *= Math.exp(-dt * 8);
     this.fever += ((this.feverOn ? 1 : 0) - this.fever) * k;
+    this.hyper += ((this.hyperOn ? 1 : 0) - this.hyper) * k;
     this.dim += (((this.paused || this.finished) ? 1 : 0) - this.dim) * k;
     const prog = clamp((t - (this.offset || 0)) / (this.end - (this.offset || 0)), 0, 1);
-    u.uBeat.value = this.beatPulse; u.uCA.value = this.caKick + this.fever * 0.15; u.uFever.value = this.fever;
-    u.uZoom.value = 1.02 + prog * 0.05 + 0.03 * Math.sin(this.time * 0.11) * 0.3 + this.zoomKick * 0.025 + this.beatPulse * 0.006;
+    u.uBeat.value = this.beatPulse; u.uCA.value = this.caKick + this.fever * 0.15 + this.hyper * 0.28; u.uFever.value = this.fever; u.uHyper.value = this.hyper;
+    u.uZoom.value = 1.02 + prog * 0.05 + 0.03 * Math.sin(this.time * 0.11) * 0.3 + this.zoomKick * 0.025 + this.beatPulse * (0.006 + this.hyper * 0.012);
+    this.copyMat.uniforms.uBloom.value = 0.44 + this.hyper * 0.20;
     u.uMiss.value = this.missFlash; u.uShake.value = this.shake; u.uDim.value = this.dim;
     u.uHw.value = 1 - this.dim * 0.7;
 

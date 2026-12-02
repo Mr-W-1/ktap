@@ -18,7 +18,7 @@ export const BG_FRAG = /* glsl */`
   uniform vec2 uFocus;
   uniform vec2 uRes;
   uniform float uDpr, uTime;
-  uniform float uZoom, uBeat, uCA, uFever, uDim, uMiss, uShake;
+  uniform float uZoom, uBeat, uCA, uFever, uHyper, uDim, uMiss, uShake;
   uniform float uTopY, uPadY, uCx, uLaneW, uTopSpread, uHw;
   uniform float uFlash[4];
   uniform float uPress[4];
@@ -99,17 +99,40 @@ export const BG_FRAG = /* glsl */`
     col += lc * beam * 0.68 * uHw;
     col += lc * uPress[li] * exp(-within * within * 6.0) * smoothstep(0.45, 1.05, f) * 0.24 * inLane * uHw;
 
-    // Crisp luminous judgement rail glow
+    // Crisp luminous judgement rail glow (turns electric prism-gold in Hyperdrive x8!)
     float jl = (f - 1.0) * (uPadY - uTopY);
-    col += vec3(1.0, 0.88, 1.0) * exp(-jl * jl / 36.0) * smoothstep(2.22, 1.92, abs(lx)) * (0.14 + 0.24 * uBeat) * uHw;
+    vec3 railCol = mix(vec3(1.0, 0.88, 1.0), vec3(1.0, 0.92, 0.55), uHyper);
+    col += railCol * exp(-jl * jl / 36.0) * smoothstep(2.22, 1.92, abs(lx)) * (0.14 + 0.24 * uBeat + 0.34 * uHyper) * uHw;
+
+    // ── HYPERDRIVE x8 CRAZY COOL MODE: scrolling neon highway pulse bars + warp speed streaks! ──
+    if (uHyper > 0.01) {
+      // Scrolling perspective concert stage beat-bars rushing down the highway
+      float zDepth = 1.0 / max(0.16, f + 0.14);
+      float barWave = pow(max(0.0, cos(zDepth * 5.2 - uTime * 11.5)), 14.0);
+      vec3 hCol = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + f * 0.65 - uTime * 0.75));
+      col += hCol * barWave * inHw * (0.34 + 0.28 * uBeat) * uHyper * uHw;
+
+      // Blazing holographic outer highway rails
+      float outerRail = exp(-pow((abs(lx) - 2.0) * 14.0, 2.0)) * smoothstep(-0.04, 0.35, f);
+      col += mix(hCol, vec3(1.0, 0.94, 0.68), 0.35) * outerRail * (0.72 + 0.45 * uBeat) * uHyper * uHw;
+
+      // Warp light-speed streaks racing down the left & right concert wings
+      float wingMask = smoothstep(0.56, 0.96, abs(s.x - 0.5) * 2.0);
+      float streakCol = floor(s.x * 46.0);
+      float stHash = hash12(vec2(streakCol, 7.13));
+      float stY = fract(s.y * (1.8 + stHash * 2.4) + uTime * (2.6 + stHash * 2.8) + stHash * 9.0);
+      float streak = smoothstep(0.0, 0.12, stY) * smoothstep(0.45, 0.08, stY) * step(0.62, stHash);
+      vec3 stCol = mix(vec3(0.22, 0.92, 1.0), vec3(1.0, 0.34, 0.86), fract(stHash * 5.3));
+      col += stCol * streak * wingMask * (0.55 + 0.35 * uBeat) * uHyper;
+    }
 
     col += ripAdd;
 
-    // Fever: iridescent screen-edge prism aura
+    // Fever & Hyperdrive: iridescent screen-edge prism aura (intensifies into electric concert frame at x8!)
     vec2 e2 = abs(s - 0.5) * 2.0;
     float ed = max(e2.x, e2.y * 0.98);
-    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + uTime * 0.24 + s.y * 0.9 + s.x * 0.3));
-    col += irid * smoothstep(0.78, 1.0, ed) * uFever * 0.62;
+    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + uTime * (0.24 + uHyper * 0.55) + s.y * 0.9 + s.x * 0.3));
+    col += irid * smoothstep(0.78 - uHyper * 0.08, 1.0, ed) * (uFever * 0.62 + uHyper * (0.48 + 0.25 * uBeat));
 
     // Vignette breathing with the beat
     vec2 vq = dir * vec2(1.0, 0.82);
@@ -187,7 +210,7 @@ export const GLASS_FRAG = /* glsl */`
   precision highp float;
   uniform sampler2D tBg;
   uniform vec2 uRes;
-  uniform float uDpr, uTime, uFever, uGlowPass;
+  uniform float uDpr, uTime, uFever, uHyper, uGlowPass;
   in vec2 vLocal;
   in vec2 vCenterPx;
   in float vR;
@@ -297,11 +320,12 @@ export const GLASS_FRAG = /* glsl */`
     float lit = 0.62 * (0.30 + 0.70 * max(key, 0.62 * fill)) * max(line * line, 0.42 * innerGlow * innerGlow);
     col = col * (1.0 - lit) + vec3(lit);
 
-    // Crisp colored neon rim flare ONLY on note approach & tap (delicate clear glass when idle!)
+    // Crisp colored neon rim flare ONLY on note approach & tap (supernova rainbow-gold shimmer in Hyperdrive x8!)
     float sharpRim = exp(-pow((edge + 1.2 * uDpr) / (0.95 * uDpr), 2.0));
     col += vTint * sharpRim * (0.14 + 0.85 * glow + 1.15 * press);
-    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + ang * 0.20 + uTime * 0.65));
-    col += irid * sharpRim * (0.16 + uFever * 0.75);
+    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + ang * 0.20 + uTime * (0.65 + uHyper * 1.15)));
+    col += irid * sharpRim * (0.16 + uFever * 0.75 + uHyper * 0.95);
+    col += vec3(1.0, 0.92, 0.55) * sharpRim * uHyper * (0.35 + 0.45 * glow);
 
     // Subtle top-left curved glass specular reflection + tiny lower-right caustic gleam
     vec2 specP = q - vec2(-0.32, -0.44);
@@ -433,6 +457,7 @@ export const HOLD_FRAG = /* glsl */`
   precision highp float;
   uniform float uTime;
   uniform float uFever;
+  uniform float uHyper;
   uniform float uGlowPass;
   varying vec2 vUv;
   varying vec3 vColor;
@@ -464,9 +489,9 @@ export const HOLD_FRAG = /* glsl */`
     float plasmaWave = 0.78 + 0.22 * sin(v * 28.0 - uTime * 28.0);
     float core = exp(-x * x * mix(11.0, 6.5, isHeld)) * mix(0.28, 1.25, isHeld) * plasmaWave;
 
-    // Iridescent prism shimmer along the beam (intensifies on active hold & Fever x2)
-    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + v * 0.9 - uTime * 0.85));
-    vec3 baseCol = mix(vColor, irid, 0.22 + isHeld * 0.28 + uFever * 0.35);
+    // Iridescent prism shimmer along the beam (intensifies on active hold, Fever & Hyperdrive x8!)
+    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + v * 0.9 - uTime * (0.85 + uHyper * 1.1)));
+    vec3 baseCol = mix(vColor, irid, clamp(0.22 + isHeld * 0.28 + uFever * 0.35 + uHyper * 0.38, 0.0, 0.95));
 
     vec3 col = baseCol * (innerGlass + rail * (0.85 + isHeld * 0.85) + chev * (0.42 + isHeld * 0.65));
     col += mix(baseCol, vec3(1.0), 0.78) * core;

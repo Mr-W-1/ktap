@@ -260,6 +260,7 @@ ui = mountKTapUI(
     paused: false,
     finished: false,
     fever: false,
+    hyper: false,
     songMeta: { title: '', artist: '' },
     results: null,
   },
