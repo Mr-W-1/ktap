@@ -377,18 +377,18 @@ body {
 .kt-mult.t4 .kt-mult-fill { background: linear-gradient(90deg, var(--pink), #ffd466); }
 
 .kt-mult.t8 {
-  border-color: rgba(255, 222, 102, 0.92);
-  background: linear-gradient(135deg, rgba(255, 79, 216, 0.40), rgba(56, 230, 255, 0.32), rgba(255, 212, 82, 0.38));
-  box-shadow: 0 0 26px rgba(255, 212, 82, 0.65), 0 0 42px rgba(255, 79, 216, 0.45);
+  border-color: rgba(255, 118, 224, 0.94);
+  background: linear-gradient(135deg, rgba(255, 47, 185, 0.44), rgba(155, 77, 255, 0.40), rgba(45, 226, 255, 0.36));
+  box-shadow: 0 0 26px rgba(255, 79, 216, 0.72), 0 0 44px rgba(56, 230, 255, 0.45);
   animation: hyperPulse 0.72s ease-in-out infinite alternate;
 }
 .kt-mult.t8 .kt-mult-val {
   font-size: 16px;
-  background: linear-gradient(90deg, #fff6b8, #ff78e0, #66f2ff);
+  background: linear-gradient(90deg, #ffffff, #ff8ae6, #70f0ff);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.kt-mult.t8 .kt-mult-tag { color: #fff0a6; text-shadow: 0 0 10px rgba(255, 212, 82, 0.85); }
-.kt-mult.t8 .kt-mult-fill { background: linear-gradient(90deg, #ff4fd8, #ffe066, #38e6ff); }
+.kt-mult.t8 .kt-mult-tag { color: #ffd6f6; text-shadow: 0 0 12px rgba(255, 79, 216, 0.92); }
+.kt-mult.t8 .kt-mult-fill { background: linear-gradient(90deg, #ff2fb9, #a65bff, #38e6ff); }
 @keyframes hyperPulse {
   0% { transform: scale(1); }
   100% { transform: scale(1.05); }
@@ -414,11 +414,11 @@ body {
   -webkit-background-clip: text; background-clip: text;
 }
 #song-ui.hyper .kt-combo-num {
-  background: linear-gradient(180deg, #ffffff 4%, #ffe478 38%, #ff5ed8 72%, #38e6ff 100%);
+  background: linear-gradient(180deg, #ffffff 8%, #ff88e4 46%, #a65bff 74%, #38e6ff 100%);
   -webkit-background-clip: text; background-clip: text;
-  filter: drop-shadow(0 0 24px rgba(255, 218, 88, 0.92)) drop-shadow(0 0 40px rgba(255, 79, 216, 0.65));
+  filter: drop-shadow(0 0 24px rgba(255, 79, 216, 0.95)) drop-shadow(0 0 42px rgba(56, 230, 255, 0.65));
 }
-#song-ui.hyper .kt-combo-lbl { color: #ffe88a; text-shadow: 0 0 12px rgba(255, 218, 88, 0.85); }
+#song-ui.hyper .kt-combo-lbl { color: #ffd4f7; text-shadow: 0 0 14px rgba(255, 79, 216, 0.9); }
 
 .kt-judge {
   position: fixed; left: 50%; transform: translateX(-50%);
@@ -456,9 +456,9 @@ body {
 }
 .kt-banner.hyper {
   font-size: 28px; letter-spacing: 0.14em;
-  background: linear-gradient(90deg, #ffe266, #ffffff, #ff5ad8, #38e6ff, #ffe266);
+  background: linear-gradient(90deg, #ff3bc8, #ffffff, #b46cff, #38e6ff, #ff3bc8);
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0 28px rgba(255, 215, 70, 0.95)) drop-shadow(0 0 46px rgba(255, 79, 216, 0.85));
+  filter: drop-shadow(0 0 28px rgba(255, 79, 216, 0.95)) drop-shadow(0 0 48px rgba(56, 230, 255, 0.82));
 }
 .kt-banner.bad { color: #ff6284; text-shadow: 0 0 18px rgba(255, 60, 100, 0.8); }
 

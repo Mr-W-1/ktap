@@ -1086,8 +1086,8 @@ export class SongMode {
     if (on) {
       const L = this.L;
       this._pop(this.hud.banner, '⚡ HYPERDRIVE ×8', 'hyper');
-      this._ripple(L.cx, L.H * 0.46, 2.6, new THREE.Vector3(1.0, 0.88, 0.38));
-      this._ripple(L.cx, L.padY, 2.2, new THREE.Vector3(0.28, 0.94, 1.0));
+      this._ripple(L.cx, L.H * 0.46, 2.6, new THREE.Vector3(1.0, 0.28, 0.82));
+      this._ripple(L.cx, L.padY, 2.2, new THREE.Vector3(0.24, 0.92, 1.0));
       for (let i = 0; i < 4; i++) this._burst(L.cx + (i - 1.5) * L.laneW, L.padY, i, 1.25);
       this.zoomKick = 1.35;
       this.shake = Math.max(this.shake, 0.85);
