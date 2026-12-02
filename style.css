@@ -562,3 +562,15 @@ body {
 .kt-lb-empty { font-size: 11.5px; color: rgba(255, 255, 255, 0.72); padding: 14px 8px; line-height: 1.45; }
 .kt-lb-hint { margin-top: 10px; font-size: 10.5px; color: rgba(255, 255, 255, 0.62); }
 .kt-lb-hint code { background: rgba(255, 255, 255, 0.12); padding: 1px 5px; border-radius: 5px; font-size: 10px; }
+
+/* Highlight Enter Name chip when no stage name is saved yet + Results callout */
+.lb-name-chip.needs-name {
+  color: #e6fbff !important;
+  border-color: rgba(56, 230, 255, 0.58) !important;
+  background: rgba(56, 230, 255, 0.16) !important;
+  box-shadow: 0 0 14px rgba(56, 230, 255, 0.28);
+}
+.kt-submit-hint {
+  font-size: 10.5px; font-weight: 700; color: var(--cyan);
+  letter-spacing: 0.04em; text-align: center; margin-top: 2px;
+}
