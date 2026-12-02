@@ -25,14 +25,31 @@ export function isLeaderboardConfigured() {
 }
 
 export function getPlayerName() {
-  try { return (localStorage.getItem(NAME_KEY) || '').trim().slice(0, 16); } catch { return ''; }
+  try {
+    const ls = (localStorage.getItem(NAME_KEY) || '').trim();
+    if (ls) return ls.slice(0, 16);
+    const m = document.cookie.match(/(?:^|;\s*)ktap_name=([^;]+)/);
+    if (m) {
+      const ck = decodeURIComponent(m[1]).trim().slice(0, 16);
+      if (ck) {
+        try { localStorage.setItem(NAME_KEY, ck); } catch {}
+        return ck;
+      }
+    }
+  } catch {}
+  return '';
 }
 
 export function setPlayerName(name) {
   const clean = String(name || '').replace(/[^\p{L}\p{N}_.\- ]/gu, '').trim().slice(0, 16);
   try {
-    if (clean) localStorage.setItem(NAME_KEY, clean);
-    else localStorage.removeItem(NAME_KEY);
+    if (clean) {
+      localStorage.setItem(NAME_KEY, clean);
+      document.cookie = `ktap_name=${encodeURIComponent(clean)}; max-age=31536000; path=/; SameSite=Lax`;
+    } else {
+      localStorage.removeItem(NAME_KEY);
+      document.cookie = 'ktap_name=; max-age=0; path=/; SameSite=Lax';
+    }
   } catch {}
   return clean;
 }
