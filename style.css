@@ -129,37 +129,50 @@ body {
 .lb-sound-inline.muted { color: rgba(255, 255, 255, 0.34); }
 .lb-sound-inline:active { transform: scale(0.86); color: #fff; }
 
-.home-lb-trigger {
-  padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left;
-  transition: transform 0.26s var(--spring);
-}
-.home-lb-trigger:active { transform: scale(0.96); }
-
-.home-lb-trigger .home-lb-card.lg-glass {
-  width: 190px; padding: 2px 0 0; border-radius: 0; gap: 8px;
-  background: none; border: 0; box-shadow: none; outline: 0;
-  -webkit-backdrop-filter: none; backdrop-filter: none;
+/* Eloquent boxless editorial typography leaderboard (PR #3 aesthetic) with smooth scrollable bottom fade! */
+.home-lb-card {
+  width: 204px; padding: 2px 0 0; gap: 7px;
   display: flex; flex-direction: column; text-align: right;
+  touch-action: pan-y;
 }
-.home-lb-card::before, .home-lb-card::after { display: none !important; }
-.home-lb-head { display: flex; justify-content: flex-end; }
-.home-lb-crown, .home-lb-live { display: none; }
+.home-lb-head-btn {
+  display: flex; justify-content: flex-end; align-items: center;
+  padding: 0; border: 0; background: transparent; cursor: pointer;
+}
 .home-lb-title {
   flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.42em; margin-right: -0.42em;
-  color: rgba(255, 255, 255, 0.55); text-transform: uppercase;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
+  color: rgba(255, 255, 255, 0.56); text-transform: uppercase;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
 }
-.home-lb-rows { display: flex; flex-direction: column; gap: 5px; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65); }
+
+.home-lb-scroll {
+  max-height: 148px; overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  touch-action: pan-y; scrollbar-width: none;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 1px 0 34px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.68);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, rgba(0, 0, 0, 0.32) 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, rgba(0, 0, 0, 0.32) 82%, transparent 100%);
+}
+.home-lb-scroll::-webkit-scrollbar { display: none; }
+
 .home-lb-row {
-  display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "name name rank" "score meta rank";
-  align-items: baseline; column-gap: 8px; row-gap: 0; padding: 0; background: none;
-  line-height: 1;
+  display: grid; grid-template-columns: 1fr auto auto;
+  grid-template-areas: "name name rank" "score meta rank";
+  align-items: baseline; column-gap: 8px; row-gap: 1px;
+  padding: 0; background: none; line-height: 1; cursor: pointer;
+  transition: opacity 0.16s ease;
 }
+.home-lb-row:active { opacity: 0.72; }
 .home-lb-rank {
   grid-area: rank; font-size: 22px; font-weight: 200; letter-spacing: -0.04em; line-height: 0.9;
-  color: rgba(255, 255, 255, 0.4); font-variant-numeric: tabular-nums; text-align: right;
+  color: rgba(255, 255, 255, 0.38); font-variant-numeric: tabular-nums; text-align: right;
+  min-width: 18px;
 }
 .home-lb-row.r1 .home-lb-rank { color: #fff; font-size: 30px; }
+.home-lb-row.r2 .home-lb-rank { color: rgba(255, 255, 255, 0.68); }
+.home-lb-row.r3 .home-lb-rank { color: rgba(255, 255, 255, 0.52); }
 .home-lb-name {
   grid-area: name; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #fff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;
@@ -171,11 +184,25 @@ body {
 }
 .home-lb-meta {
   grid-area: meta; font-size: 7.5px; font-weight: 600; letter-spacing: 0.16em;
-  color: rgba(255, 255, 255, 0.4); white-space: nowrap; text-align: right;
+  color: rgba(255, 255, 255, 0.42); white-space: nowrap; text-align: right;
 }
 .home-lb-empty {
   font-size: 10px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase;
   color: rgba(255, 255, 255, 0.55); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
+}
+
+/* Audio Sync Offset Calibration inside Pause Sheet */
+.kt-offset-box {
+  width: 100%; padding: 8px 11px; border-radius: 14px; background: rgba(0, 0, 0, 0.24);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.kt-offset-head {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 9px; font-weight: 800; letter-spacing: 0.16em; color: rgba(255, 255, 255, 0.72);
+}
+.kt-offset-head b { color: var(--cyan); font-variant-numeric: tabular-nums; font-size: 10.5px; }
+.kt-offset-slider {
+  width: 100%; accent-color: var(--pink); cursor: pointer;
 }
 .lb-sound-bare svg, .lb-trophy-bare svg { width: 18px; height: 18px; }
 .lb-sound-bare.muted { color: rgba(255, 255, 255, 0.36); }

@@ -585,7 +585,12 @@ export class SongMode {
       };
     };
 
-    const raw = (this.chart.cues || [])
+    // Support handcrafted multi-difficulty ArrowVortex charts (`chart.difficulties[diffKey].cues`) or single `chart.cues`
+    const diffCues = this.chart?.difficulties?.[this.diffKey]?.cues;
+    const sourceCues = Array.isArray(diffCues) && diffCues.length ? diffCues : (this.chart.cues || []);
+    const hasAuthoredDiff = Boolean(Array.isArray(diffCues) && diffCues.length);
+
+    const raw = sourceCues
       .filter((c) => c.time < this.end - 0.6 && c.time > offset + 0.5)
       .map((c) => makeNote(c.lane, c.time, c.dur || 0, c));
 
@@ -599,27 +604,28 @@ export class SongMode {
         if (cur.time < lastHoldEnd + 0.45) { sinceHold++; continue; }
 
         const nextAny = raw[i + 1];
-        let nextSameTime = this.end - 0.8;
+        // Check gap to next note on the SAME HAND (Left={0,1}, Right={2,3}) so a hold never crowds the same thumb!
+        const curHand = cur.lane < 2 ? 0 : 1;
+        let nextSameHandTime = this.end - 0.8;
         for (let j = i + 1; j < raw.length; j++) {
-          if (raw[j].lane === cur.lane) { nextSameTime = raw[j].time; break; }
+          if ((raw[j].lane < 2 ? 0 : 1) === curHand) { nextSameHandTime = raw[j].time; break; }
         }
-        const gapSame = nextSameTime - cur.time;
+        const gapHand = nextSameHandTime - cur.time;
         const gapAny = nextAny.time - cur.time;
 
-        const wantsHold = (sinceHold >= 6 && gapSame >= 1.15 && gapAny >= 0.48) ||
-                          (sinceHold >= 4 && gapAny >= 0.92 && gapSame >= 1.25);
+        const wantsHold = (sinceHold >= 6 && gapHand >= 1.05 && gapAny >= 0.42) ||
+                          (sinceHold >= 4 && gapAny >= 0.88 && gapHand >= 1.15);
         if (wantsHold) {
-          const maxDur = Math.min(1.30, gapSame - 0.42, this.end - 0.9 - cur.time);
+          const maxDur = Math.min(1.25, gapHand - 0.36, this.end - 0.9 - cur.time);
           const safeDur = (this.diffKey === 'hard' || this.diffKey === 'insane')
             ? maxDur
             : Math.min(maxDur, Math.max(0.55, gapAny * 0.88));
           if (safeDur >= 0.52) {
             cur.dur = +safeDur.toFixed(3);
             cur.endTime = +(cur.time + cur.dur).toFixed(4);
-            // Sculpt smooth, responsive curving snake trails on sustained holds (every 2nd hold on Easy/Normal, all on Hard/Insane)
+            // Keep curving snake glides cleanly within the SAME thumb's ergonomic zone (0<->1 for Left, 2<->3 for Right)!
             if (cur.dur >= 0.54 && (this.diffKey === 'hard' || this.diffKey === 'insane' || snakeCount % 2 === 0)) {
-              const dir = cur.lane === 0 ? 1 : cur.lane === 3 ? -1 : (snakeCount % 2 === 0 ? 1 : -1);
-              const targetLane = clamp(cur.lane + dir, 0, 3);
+              const targetLane = cur.lane === 0 ? 1 : cur.lane === 1 ? 0 : cur.lane === 2 ? 3 : 2;
               if (cur.dur >= 1.05 && (this.diffKey === 'hard' || this.diffKey === 'insane')) {
                 cur.path = [
                   { frac: 0.0, lane: cur.lane },
@@ -645,8 +651,8 @@ export class SongMode {
       }
     }
 
-    // INSANE mode: inject thrilling 8th-note alternating streams & ergonomic 2-thumb power chords!
-    if (this.diffKey === 'insane') {
+    // INSANE auto-augmentation (only when chart didn't supply a handcrafted `insane` difficulty from ArrowVortex!)
+    if (this.diffKey === 'insane' && !hasAuthoredDiff) {
       const extras = [];
       const twinLane = (l) => (l === 0 ? 3 : l === 3 ? 0 : l === 1 ? 2 : 1);
       for (let i = 0; i < raw.length - 1; i++) {
@@ -672,20 +678,34 @@ export class SongMode {
     return this._validateChartOverlaps(raw);
   }
 
-  // Lightweight beatmap overlap validator: prevents normal tap notes (or other holds) from spawning
-  // directly inside an active snake trail's curving path & horizontal tracking radius at the same timestamp.
+  // Two-Thumb Ergonomics + Overlap Validator:
+  // 1) Enforces strict Left Thumb (lanes 0, 1) vs Right Thumb (lanes 2, 3) hold isolation so a player is NEVER
+  //    asked to hold with their right thumb AND tap another right-hand beat simultaneously (or left + left)!
+  // 2) Enforces a comfortable 0.22s breathing gap after hold release before reusing the same hand.
+  // 3) Prevents normal taps from spawning inside any curving snake trail's horizontal tracking radius.
   _validateChartOverlaps(notes) {
     const SAFE_LANE_CLEARANCE = TRACK_TOL_LANES + 0.14; // ~1.02 lanes clear of active snake curve
     const TIME_PAD_BEFORE = 0.14;
-    const TIME_PAD_AFTER = 0.18;
+    const TIME_PAD_AFTER = 0.22; // Generous release breathing gap so thumb can lift & re-tap comfortably
     const activeHolds = [];
     const out = [];
     let relocated = 0;
     let dropped = 0;
 
+    // Determine whether a lane (0..3) collides with an active hold's thumb hand OR its snake tracking radius
+    const laneHand = (l) => (l < 2 ? 0 : 1); // 0 = Left thumb (lanes 0,1), 1 = Right thumb (lanes 2,3)
+    const holdUsesHand = (h, time, hand) => {
+      const hLane = this._holdLaneAt(h, clamp(time, h.time, h.endTime));
+      if (hand === 0) return hLane <= 1.65;
+      return hLane >= 1.35;
+    };
+
     const conflictsWithHolds = (lane, time, holdsList) => {
+      const hand = laneHand(lane);
       for (const h of holdsList) {
         if (time >= h.time - TIME_PAD_BEFORE && time <= h.endTime + TIME_PAD_AFTER) {
+          // Block BOTH same-hand beats AND anything within the curving snake trail's tracking radius!
+          if (holdUsesHand(h, time, hand)) return true;
           const hLane = this._holdLaneAt(h, clamp(time, h.time, h.endTime));
           if (Math.abs(lane - hLane) < SAFE_LANE_CLEARANCE) return true;
         }
@@ -703,22 +723,23 @@ export class SongMode {
     };
 
     for (const n of notes) {
-      // Prune holds that ended well before this timestamp
       while (activeHolds.length && activeHolds[0].endTime + TIME_PAD_AFTER < n.time - TIME_PAD_BEFORE) {
         activeHolds.shift();
       }
 
       if (n.dur > 0) {
-        // Ensure max 2 simultaneous holds & no intersecting snake paths across sampled points
+        // Max 2 simultaneous holds (one Left thumb, one Right thumb) with zero same-hand overlap or path crossing
         let holdOverlap = activeHolds.length >= 2;
         if (!holdOverlap) {
           for (const h of activeHolds) {
             const t0 = Math.max(n.time, h.time);
             const t1 = Math.min(n.endTime, h.endTime);
-            if (t1 >= t0 - TIME_PAD_BEFORE) {
+            if (t1 >= t0 - TIME_PAD_AFTER) {
               for (let s = 0; s <= 6; s++) {
                 const st = t0 + (t1 - t0) * (s / 6);
-                if (Math.abs(this._holdLaneAt(n, st) - this._holdLaneAt(h, st)) < SAFE_LANE_CLEARANCE) {
+                const ln = this._holdLaneAt(n, st);
+                const lh = this._holdLaneAt(h, st);
+                if (laneHand(Math.round(ln)) === laneHand(Math.round(lh)) || Math.abs(ln - lh) < SAFE_LANE_CLEARANCE) {
                   holdOverlap = true;
                   break;
                 }
@@ -728,13 +749,12 @@ export class SongMode {
           }
         }
         if (holdOverlap) {
-          // Safely convert overlapping hold into a clean tap note (relocated if needed) rather than creating an impossible crossing
           n.dur = 0; n.path = null; n.endLane = n.lane; n.endTime = n.time;
         }
       }
 
       if (n.dur === 0 && conflictsWithHolds(n.lane, n.time, activeHolds)) {
-        // Pick the farthest clear lane outside all active snake trails & existing taps at this beat
+        // Relocate tap cleanly to the opposite free hand (farthest clear lane!)
         let bestLane = -1, bestDist = -1;
         for (let cand = 0; cand < 4; cand++) {
           if (conflictsWithHolds(cand, n.time, activeHolds) || conflictsWithTap(cand, n.time)) continue;

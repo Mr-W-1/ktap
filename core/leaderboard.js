@@ -37,7 +37,21 @@ export function setPlayerName(name) {
   return clean;
 }
 
-export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force = false } = {}) {
+// Keep only each player's highest score per (player, song, difficulty) so repeat runs never crowd out friends!
+function dedupeRows(rows, perBoardOnly = false) {
+  const seen = new Set();
+  const out = [];
+  for (const r of rows) {
+    const p = String(r.player_name || '').trim().toLowerCase();
+    const k = perBoardOnly ? p : `${p}|${r.station_id || ''}|${r.difficulty || ''}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+export async function fetchLeaderboard(stationId, diffKey, { limit = 25, force = false } = {}) {
   const { url, key, ok } = resolveCreds();
   const isAllStations = !stationId || stationId === 'all';
   const isAllDiffs = !diffKey || diffKey === 'all';
@@ -53,10 +67,12 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
   }
 
   try {
+    // Over-fetch slightly so deduplicating repeat runs by the same player still yields a full clean board
+    const fetchLimit = Math.min(120, Math.max(limit * 3, 40));
     const qs = new URLSearchParams({
       select: 'id,player_name,station_id,difficulty,score,acc,grade,max_combo,full_combo,created_at',
       order: 'score.desc,acc.desc,created_at.asc',
-      limit: String(limit),
+      limit: String(fetchLimit),
     });
     if (!isAllStations) qs.set('station_id', `eq.${stationId}`);
     if (!isAllDiffs) qs.set('difficulty', `eq.${diffKey}`);
@@ -71,15 +87,16 @@ export async function fetchLeaderboard(stationId, diffKey, { limit = 15, force =
       }
       throw new Error(txt || `HTTP ${res.status}`);
     }
-    const rows = await res.json();
+    const rawRows = await res.json();
+    const rows = dedupeRows(Array.isArray(rawRows) ? rawRows : [], !isAllStations && !isAllDiffs).slice(0, limit);
     cache.set(ck, { at: Date.now(), rows });
-    return { configured: true, tableMissing: false, rows: Array.isArray(rows) ? rows : [], localBest, error: null };
+    return { configured: true, tableMissing: false, rows, localBest, error: null };
   } catch (err) {
     return { configured: true, tableMissing: false, rows: hit?.rows || [], localBest, error: err?.message || 'Network error' };
   }
 }
 
-export function fetchGlobalTop(limit = 3, force = false) {
+export function fetchGlobalTop(limit = 25, force = false) {
   return fetchLeaderboard('all', 'all', { limit, force });
 }
 

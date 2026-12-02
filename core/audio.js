@@ -9,7 +9,14 @@ export class KAudio {
     this.pausedAt = null;
     this.fallbackT0 = 0;    // performance clock fallback (headless / locked audio)
     this.useFallback = false;
+    this.userOffset = 0;    // User-calibrated audio offset in seconds (for Bluetooth / AirPods sync)
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}  // iOS: ignore silent switch
+  }
+
+  setUserOffsetMs(ms) {
+    const clamped = Math.max(-200, Math.min(200, Math.round(Number(ms) || 0)));
+    this.userOffset = clamped / 1000;
+    return clamped;
   }
 
   ensure() {
@@ -67,8 +74,10 @@ export class KAudio {
 
   get time() {
     if (this.pausedAt !== null) return this.pausedAt;
-    if (this.useFallback || !this.ctx) return performance.now() / 1000 - this.fallbackT0;
-    return this.ctx.currentTime - this.startCtx - this.latency;
+    const base = (this.useFallback || !this.ctx)
+      ? (performance.now() / 1000 - this.fallbackT0)
+      : (this.ctx.currentTime - this.startCtx - this.latency);
+    return base + this.userOffset;
   }
 
   pause() {

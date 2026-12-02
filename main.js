@@ -54,8 +54,13 @@ let mode = 'lobby';
 let difficulty = 'normal';
 let starting = false;
 
+const AUDIO_OFFSET_KEY = 'ktap_audio_offset_ms_v1';
+let audioOffsetMs = (() => {
+  try { return audio.setUserOffsetMs(parseInt(localStorage.getItem(AUDIO_OFFSET_KEY) || '0', 10) || 0); } catch { return 0; }
+})();
+
 async function refreshHomeBoard(force = false) {
-  const data = await fetchGlobalTop(3, force);
+  const data = await fetchGlobalTop(25, force);
   ui?.patch({
     homeBoard: {
       loading: false,
@@ -246,6 +251,7 @@ ui = mountKTapUI(
     a2hs: { open: false, ios: isIOS, canInstall: false },
     playerName: getPlayerName(),
     namePromptOpen: false,
+    audioOffsetMs,
     sbConfigured: isLeaderboardConfigured(),
     submitState: { status: 'idle', error: null },
     homeBoard: { loading: true, rows: [] },
@@ -316,6 +322,11 @@ ui = mountKTapUI(
       try { sessionStorage.setItem(NAME_SKIP_KEY, '1'); } catch {}
       ui.patch({ namePromptOpen: false });
       maybeShowA2HS(450);
+    },
+    setAudioOffset(ms) {
+      audioOffsetMs = audio.setUserOffsetMs(ms);
+      try { localStorage.setItem(AUDIO_OFFSET_KEY, String(audioOffsetMs)); } catch {}
+      ui.patch({ audioOffsetMs });
     },
     setPlayerName(name) {
       const clean = setPlayerName(name);
@@ -409,7 +420,7 @@ let dragT0 = 0;
 addEventListener('pointerdown', (e) => {
   if (mode !== 'lobby') return;
   wakeLobbyAudio();
-  if (e.target.closest('.lg-tab-bar, .lg-segmented, .lg-button, .lg-glass, button, input, form, [role="button"]')) return;
+  if (e.target.closest('.home-lb-card, .lg-tab-bar, .lg-segmented, .lg-button, .lg-glass, button, input, form, [role="button"]')) return;
   dragId = e.pointerId;
   dragX0 = e.clientX;
   dragT0 = performance.now();
