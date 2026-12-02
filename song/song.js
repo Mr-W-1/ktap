@@ -563,7 +563,12 @@ export class SongMode {
       const d = Number(dur) > 0.25 ? +Number(dur).toFixed(3) : 0;
       const t = +time.toFixed(4);
       const path = Array.isArray(extra.path) && extra.path.length >= 2
-        ? extra.path.map((pt) => ({ frac: clamp(Number(pt.frac), 0, 1), lane: clamp(Number(pt.lane), 0, 3) }))
+        ? extra.path.map((pt, idx) => {
+            const rawF = pt.frac !== undefined ? pt.frac : pt.t;
+            const fVal = Number.isFinite(Number(rawF)) ? Number(rawF) : (idx / (extra.path.length - 1));
+            const lVal = Number.isFinite(Number(pt.lane)) ? Number(pt.lane) : lane;
+            return { frac: clamp(fVal, 0, 1), lane: clamp(lVal, 0, 3) };
+          })
         : null;
       const endLane = path ? path[path.length - 1].lane : (extra.endLane !== undefined ? clamp(Number(extra.endLane), 0, 3) : lane);
       return {
