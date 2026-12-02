@@ -1000,7 +1000,7 @@ export class SongMode {
     const cAlt = this.laneCol[(lane + 1) % 4];
     const white = new THREE.Vector3(1, 1, 1);
     // Fountain of blazing diamond sparkles, prism shards & rising plasma embers right out of the held pad!
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
       const sp = 170 + Math.random() * 410;
       const roll = Math.random();
@@ -1194,7 +1194,7 @@ export class SongMode {
         this.flash[padLane] = Math.max(this.flash[padLane], 0.82);
         this.press[padLane] = Math.max(this.press[padLane], 0.92);
         if (this.time >= n.nextSpark) {
-          n.nextSpark = this.time + 0.036;
+          n.nextSpark = this.time + 0.052;
           this._holdSparkle(n.lane, curX);
         }
         if (t >= n.nextTick && t < n.endTime - 0.05) {
