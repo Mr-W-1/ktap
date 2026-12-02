@@ -4,7 +4,9 @@ Serves directly from outputs/LaLaLisa-Repo with HTTP Range streaming for iOS Saf
 """
 
 import argparse
+import json
 import mimetypes
+import shutil
 import socket
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +14,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent
+ALLOWED_CHARTS = {
+    "straykids_this_and_that_chart.json",
+    "diva_chart.json",
+    "like_jennie_chart.json",
+}
 
 mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("model/gltf+json", ".gltf")
@@ -130,6 +137,44 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         self._serve_file(False)
 
+    def do_POST(self):
+        parsed = urlsplit(self.path)
+        if parsed.path != "/api/save-chart":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 5_000_000:
+                raise ValueError("Invalid payload size")
+            raw = self.rfile.read(length)
+            body = json.loads(raw.decode("utf-8"))
+            filename = Path(str(body.get("filename", ""))).name
+            chart = body.get("chart")
+            if filename not in ALLOWED_CHARTS or not isinstance(chart, dict):
+                raise ValueError("Invalid chart filename or schema")
+            target = (REPO_ROOT / "assets" / "sound" / filename).resolve()
+            backup_dir = REPO_ROOT / "assets" / "sound" / ".backups"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            bak = backup_dir / f"{filename}.orig"
+            if target.exists() and not bak.exists():
+                shutil.copy2(target, bak)
+            tmp = target.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(chart), encoding="utf-8")
+            tmp.replace(target)
+            resp = json.dumps({"ok": True, "path": f"assets/sound/{filename}", "bytes": target.stat().st_size}).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+        except Exception as exc:
+            resp = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
+            self.send_response(HTTPStatus.BAD_REQUEST)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+
 
 class QuietHTTPServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
@@ -146,9 +191,9 @@ def main():
     args = parser.parse_args()
     srv = QuietHTTPServer(("0.0.0.0", args.port), Handler)
     ip = lan_ip()
-    print(f"\n  K-Tap Mobile (iPhone) : http://{ip}:{args.port}/ktap/")
-    print(f"  K-Tap Local Mac       : http://127.0.0.1:{args.port}/ktap/")
-    print(f"  Legacy PC Edition     : http://127.0.0.1:{args.port}/\n", flush=True)
+    print(f"\n  K-Tap Mobile (iPhone) : http://{ip}:{args.port}/")
+    print(f"  K-Tap Local Mac       : http://127.0.0.1:{args.port}/")
+    print(f"  K-Tap Beatmapper      : http://127.0.0.1:{args.port}/mapper/\n", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
