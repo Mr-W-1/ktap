@@ -8,9 +8,9 @@ import { haptics } from '../core/haptics.js';
 
 const MAX_NOTES_ON_SCREEN = 48;
 const MAX_HOLDS_ON_SCREEN = 10;
-const HOLD_SEGS = 14;
+const HOLD_SEGS = 12;
 const HOLD_VERTS_PER = HOLD_SEGS * 6;
-const MAX_PARTICLES = 1400;
+const MAX_PARTICLES = 512;
 const TRACK_TOL_LANES = 0.88; // Generous horizontal tracking tolerance (~0.88 lane width each side) for smooth snake curves
 const LANE_KEYS = [['KeyD', 'ArrowLeft'], ['KeyF', 'ArrowDown'], ['KeyJ', 'ArrowUp'], ['KeyK', 'ArrowRight']];
 
@@ -59,7 +59,7 @@ export class SongMode {
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     this.bgRT = new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.UnsignedByteType,
-      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
+      generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
     });
     const half = (v) => Math.max(1, Math.floor(v / 2));
     const quarter = (v) => Math.max(1, Math.floor(v / 4));
@@ -1120,7 +1120,10 @@ export class SongMode {
       }
       if (this.video && relT >= 0) {
         if (this.video.paused) this.video.play().catch(() => {});
-        if (Math.abs(this.video.currentTime - t) > 0.12) { try { this.video.currentTime = t; } catch {} }
+        if (Math.abs(this.video.currentTime - t) > 0.35 && this.time - (this._lastVidSeek || 0) > 1.5) {
+          this._lastVidSeek = this.time;
+          try { this.video.currentTime = t; } catch {}
+        }
       }
       while (this.beatIdx < this.beats.length && this.beats[this.beatIdx] <= t) {
         const down = this.beatIdx % 4 === 0;

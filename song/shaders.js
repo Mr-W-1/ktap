@@ -196,10 +196,10 @@ export const GLASS_FRAG = /* glsl */`
   in float vA;
   out vec4 fragColor;
 
-  // Hardware trilinear mip sampler on mipmapped bgRT (1 fetch instead of 9 -> 9x lower mobile GPU memory bandwidth!)
+  // Direct linear sampler on bgRT (eliminates per-frame 10-level full-res mipmap generation on iOS Safari!)
   vec3 sampleBg(vec2 topDownPx, float level) {
     vec2 uv = clamp(vec2(topDownPx.x / uRes.x, 1.0 - topDownPx.y / uRes.y), vec2(0.002), vec2(0.998));
-    return textureLod(tBg, uv, level).rgb;
+    return texture(tBg, uv).rgb;
   }
 
   void main() {
