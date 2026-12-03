@@ -145,6 +145,28 @@ export const STATIONS = [
       focusY: 0.5,
     },
   },
+  {
+    id: 'katseye',
+    artist: 'KATSEYE',
+    city: 'AMERICA',
+    cityLocal: '아메리카',
+    title: 'HOOTIE FRUTTI',
+    scene: 'america',
+    accent: '#ff6b35',
+    accent2: '#ff3fa4',
+    song: {
+      audio: u('../assets/sound/katseye_hootie.mp3'),
+      chart: u('../assets/sound/katseye_hootie_chart.json'),
+      end: 153.0,
+      quickEnd: 24.0,
+      bgLayout: 'cinema-reflect',
+      bgImage: u('../assets/scenes/katseye_hootie_poster.jpg'),
+      bgVideo: [u('../assets/video/katseye_hootie_web.mp4')],
+      bgVideoCandidates: [u('../assets/video/katseye_hootie_web.mp4')],
+      focusX: 0.5,
+      focusY: 0.5,
+    },
+  },
 ];
 
 export const DIFFICULTY = {

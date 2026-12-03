@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const WORLD_STOPS_X = [-33.0, -16.5, 0.0, 16.5, 33.0, 49.5, 66.0];
+export const WORLD_STOPS_X = [-33.0, -16.5, 0.0, 16.5, 33.0, 49.5, 66.0, 82.5];
 
 const URLS = {
   melbourne:    new URL('../assets/scenes/env_melbourne.jpg', import.meta.url).href,
@@ -22,12 +22,14 @@ const URLS = {
   gangnam:      new URL('../assets/scenes/env_gangnam.jpg', import.meta.url).href,
   dystopia1:    new URL('../assets/scenes/env_dystopia_1.jpg', import.meta.url).href,
   dystopia2:    new URL('../assets/scenes/env_dystopia_2.jpg', import.meta.url).href,
+  america:      new URL('../assets/scenes/env_america.jpg', import.meta.url).href,
   kylieFg:      new URL('../assets/scenes/kylie_fg.png', import.meta.url).href,
   straykidsFg:  new URL('../assets/scenes/straykids_fg.png', import.meta.url).href,
   lisaFg:       new URL('../assets/scenes/lisa_fg.png', import.meta.url).href,
   jennieFg:     new URL('../assets/scenes/jennie_fg.png', import.meta.url).href,
   claudiaHolo:  new URL('../assets/scenes/claudia_holo_fg.png', import.meta.url).href,
   claudiaRed:   new URL('../assets/scenes/claudia_red_fg.png', import.meta.url).href,
+  katseyeFg:    new URL('../assets/scenes/katseye_fg.png', import.meta.url).href,
 };
 
 function safeMerge(geos) {
@@ -215,9 +217,9 @@ function buildSculpturalKTapLogo() {
   return { anchor, logoGroup: group, logoMat, ring1, ring2 };
 }
 
-function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2) {
-  // Infinite 360° Seamless Panoramic Wall: travels with camera X while wrapping world X modulo 115.5 (7 stops × 16.5),
-  // so swiping left past Kylie (Melbourne) morphs seamlessly into Claudia (Sector 02) and vice versa!
+function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica) {
+  // Infinite 360° Seamless Panoramic Wall: travels with camera X while wrapping world X modulo 132.0 (8 stops × 16.5),
+  // so swiping left past Kylie (Melbourne) morphs seamlessly into KATSEYE (America) and vice versa!
   const wallW = 48.0;
   const wallH = 14.8;
   const geo = new THREE.PlaneGeometry(wallW, wallH, 72, 24);
@@ -241,6 +243,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
       tGangnam:   { value: tGangnam },
       tDystopia1: { value: tDystopia1 },
       tDystopia2: { value: tDystopia2 },
+      tAmerica:   { value: tAmerica },
       uTime:      { value: 0 },
     },
     vertexShader: `
@@ -262,6 +265,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
       uniform sampler2D tGangnam;
       uniform sampler2D tDystopia1;
       uniform sampler2D tDystopia2;
+      uniform sampler2D tAmerica;
       uniform float uTime;
       varying vec2 vUv;
       varying float vWorldX;
@@ -277,8 +281,8 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
 
       void main() {
         vec2 uv = vUv;
-        // Wrap world X seamlessly into one 7-stop 115.5-unit ring: [-41.25, +74.25)
-        float wx = mod(vWorldX + 41.25, 115.5) - 41.25;
+        // Wrap world X seamlessly into one 8-stop 132.0-unit ring: [-41.25, +90.75)
+        float wx = mod(vWorldX + 41.25, 132.0) - 41.25;
 
         // Animated rain-slicked puddle micro-ripples across the entire wet street bottom (v < 0.36)!
         float puddle = smoothstep(0.37, 0.24, uv.y);
@@ -288,7 +292,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
           uv.y = clamp(uv.y + (r1 * 0.65 + r2 * 0.35) * puddle * 0.0009, 0.002, 0.998);
         }
 
-        // Seamless organic crossfade across all 7 districts + 360° wrap between Melbourne (-33) & Dystopia 2 (+66)!
+        // Seamless organic crossfade across all 8 districts + 360° wrap between Melbourne (-33) & America (+82.5)!
         float wWrapL = smoothstep(-38.5, -44.0, wx);
         float wM     = smoothstep(-22.0, -27.5, wx);
         float wS     = smoothstep( -5.5, -11.0, wx);
@@ -296,11 +300,12 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
         float wG     = smoothstep( 22.0,  27.5, wx);
         float wD1    = smoothstep( 38.5,  44.0, wx);
         float wD2    = smoothstep( 55.0,  60.5, wx);
-        float wWrapR = smoothstep( 71.5,  77.0, wx);
+        float wA     = smoothstep( 71.5,  77.0, wx);
+        float wWrapR = smoothstep( 88.0,  93.5, wx);
 
         vec3 col;
         if (wWrapL > 0.001) {
-          col = mix(samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), samplePlate(tDystopia2, wx, -49.5, 0.00, 0.00, uv), wWrapL);
+          col = mix(samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), samplePlate(tAmerica, wx, -49.5, 0.00, 0.13, uv), wWrapL);
         } else if (wM > 0.999) {
           col = samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv);
         } else if (wM > 0.001) {
@@ -325,20 +330,25 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
           col = samplePlate(tDystopia1, wx, 49.5, 0.00, 0.00, uv);
         } else if (wD2 < 0.999) {
           col = mix(samplePlate(tDystopia1, wx, 49.5, 0.00, 0.00, uv), samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv), wD2);
-        } else if (wWrapR > 0.001) {
-          col = mix(samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv), samplePlate(tMelbourne, wx, 82.5, -0.02, 0.13, uv), wWrapR);
-        } else {
+        } else if (wA < 0.001) {
           col = samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv);
+        } else if (wA < 0.999) {
+          col = mix(samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv), samplePlate(tAmerica, wx, 82.5, 0.00, 0.13, uv), wA);
+        } else if (wWrapR > 0.001) {
+          col = mix(samplePlate(tAmerica, wx, 82.5, 0.00, 0.13, uv), samplePlate(tMelbourne, wx, 99.0, -0.02, 0.13, uv), wWrapR);
+        } else {
+          col = samplePlate(tAmerica, wx, 82.5, 0.00, 0.13, uv);
         }
 
-        float seamWrap = exp(-pow((wx + 41.25) / 2.2, 2.0)) + exp(-pow((wx - 74.25) / 2.2, 2.0));
+        float seamWrap = exp(-pow((wx + 41.25) / 2.2, 2.0)) + exp(-pow((wx - 90.75) / 2.2, 2.0));
         float seamM = exp(-pow((wx + 24.75) / 2.2, 2.0));
         float seam0 = exp(-pow((wx +  8.25) / 2.2, 2.0));
         float seam1 = exp(-pow((wx -  8.25) / 2.2, 2.0));
         float seam2 = exp(-pow((wx - 24.75) / 2.2, 2.0));
         float seam3 = exp(-pow((wx - 41.25) / 2.2, 2.0));
         float seam4 = exp(-pow((wx - 57.75) / 2.2, 2.0));
-        col *= 1.0 - (seamWrap + seamM + seam0 + seam1 + seam2 + seam3 + seam4) * 0.34 * smoothstep(0.18, 0.55, uv.y);
+        float seam5 = exp(-pow((wx - 74.25) / 2.2, 2.0));
+        col *= 1.0 - (seamWrap + seamM + seam0 + seam1 + seam2 + seam3 + seam4 + seam5) * 0.34 * smoothstep(0.18, 0.55, uv.y);
 
         // Crisp photographic contrast through ACESFilmicToneMapping
         col = pow(max(col, vec3(0.0)), vec3(1.06)) * 1.12;
@@ -561,9 +571,9 @@ function build3DStreetlamps() {
 }
 
 function buildWorldAtmosphere() {
-  // 340 floating 3D bokeh orbs & diamond stardust spanning the ENTIRE 7-stop 3D boulevard volume
-  // (X = -42 .. +78, Z = -5.5 .. +3.2) so real 3D particles drift across the camera lens on every swipe!
-  const count = 340;
+  // 380 floating 3D bokeh orbs & diamond stardust spanning the ENTIRE 8-stop 3D boulevard volume
+  // (X = -41.25 .. +90.75, Z = -5.5 .. +3.2) so real 3D particles drift across the camera lens on every swipe!
+  const count = 380;
   const pos = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
@@ -571,14 +581,14 @@ function buildWorldAtmosphere() {
   const c = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
-    const x = -42.0 + Math.random() * 120.0;
+    const x = -41.25 + Math.random() * 132.0;
     const y = -2.2 + Math.random() * 6.4;
     const z = -5.5 + Math.random() * 8.6;
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
     sizes[i] = 4.5 + Math.random() * 12.5;
     phases[i] = Math.random() * 12.0;
 
-    // Color-keyed smoothly to each district along the 7-stop boulevard!
+    // Color-keyed smoothly to each district along the 8-stop boulevard!
     if (x < -24.75) {
       c.setHex(i % 4 === 0 ? 0xffe4ea : i % 3 === 0 ? 0xff1e42 : i % 3 === 1 ? 0xff5ca8 : 0xffc864);
     } else if (x < -8.25) {
@@ -591,8 +601,10 @@ function buildWorldAtmosphere() {
       c.setHex(i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xff4fd8 : i % 3 === 1 ? 0x38e6ff : 0xa65bff);
     } else if (x < 57.75) {
       c.setHex(i % 4 === 0 ? 0xe8fbff : i % 3 === 0 ? 0x38e6ff : i % 3 === 1 ? 0xff2b6b : 0xb2c8ff);
-    } else {
+    } else if (x < 74.25) {
       c.setHex(i % 4 === 0 ? 0xffe4e8 : i % 3 === 0 ? 0xff2b55 : i % 3 === 1 ? 0xff627a : 0x9ab8ff);
+    } else {
+      c.setHex(i % 4 === 0 ? 0xfff0e4 : i % 3 === 0 ? 0xff6b35 : i % 3 === 1 ? 0xff3fa4 : 0x38e6ff);
     }
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
@@ -612,8 +624,8 @@ function buildWorldAtmosphere() {
       varying vec3 vColor; varying float vTw;
       void main() {
         vec3 p = position;
-        // Wrap floating 3D stardust seamlessly around uCamX across the 115.5-unit 360° boulevard!
-        p.x = uCamX + mod(p.x - uCamX + 57.75, 115.5) - 57.75;
+        // Wrap floating 3D stardust seamlessly around uCamX across the 132.0-unit 360° boulevard!
+        p.x = uCamX + mod(p.x - uCamX + 66.0, 132.0) - 66.0;
         p.x += sin(uTime * 0.45 + aPhase) * 0.16;
         p.y += sin(uTime * 0.65 + aPhase * 1.4) * 0.18;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -655,7 +667,7 @@ export async function buildContinuousWorld(onProgress) {
   };
 
   onProgress?.(0.18, 'BUILDING 3D BOULEVARD');
-  const [tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tKylieFg, tSkzFg, tLisaFg, tJennieFg, tClaudiaHolo, tClaudiaRed] = await Promise.all([
+  const [tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica, tKylieFg, tSkzFg, tLisaFg, tJennieFg, tClaudiaHolo, tClaudiaRed, tKatseyeFg] = await Promise.all([
     loadTex(URLS.melbourne),
     loadTex(URLS.sydney),
     loadTex(URLS.plaza),
@@ -663,20 +675,22 @@ export async function buildContinuousWorld(onProgress) {
     loadTex(URLS.gangnam),
     loadTex(URLS.dystopia1),
     loadTex(URLS.dystopia2),
+    loadTex(URLS.america),
     loadTex(URLS.kylieFg),
     loadTex(URLS.straykidsFg),
     loadTex(URLS.lisaFg),
     loadTex(URLS.jennieFg),
     loadTex(URLS.claudiaHolo),
     loadTex(URLS.claudiaRed),
+    loadTex(URLS.katseyeFg),
   ]);
   onProgress?.(0.82, 'LIGHTING 3D WORLD');
 
   const root = new THREE.Group();
   root.name = 'KTap_Continuous_3D_Boulevard';
 
-  // 1. Seamless 142-unit wide 7-district panoramic night boulevard wall at Z = -10.5
-  const pano = buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2);
+  // 1. Seamless 132-unit wide 8-district panoramic night boulevard wall at Z = -10.5
+  const pano = buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica);
   root.add(pano.mesh);
 
   // 2. Stop 0 (X = -33.0, Z = -0.8): Foreground standing KYLIE MINOGUE — exact height match to Lisa, Jennie & Claudia (3.39u)!
@@ -720,14 +734,20 @@ export async function buildContinuousWorld(onProgress) {
   });
   root.add(claudia2.group);
 
-  // 9. Continuous 3D atmospheric bokeh & diamond stardust spanning X = -42 .. +78, Z = -5.5 .. +3.1
+  // 9. Stop 7 (X = +82.5, Z = -1.55): Foreground KATSEYE (all 5 members) on America neon waterfront!
+  const katseye = buildForegroundArtist(tKatseyeFg, {
+    x: WORLD_STOPS_X[7], z: -1.55, rimColor: '#ff6b35', scaleH: 2.62, bootYFrac: 0.015, yOff: -0.60,
+  });
+  root.add(katseye.group);
+
+  // 10. Continuous 3D atmospheric bokeh & diamond stardust spanning X = -41.25 .. +90.75, Z = -5.5 .. +3.1
   const atmo = buildWorldAtmosphere();
   root.add(atmo.points);
 
   // Ambient & accent lighting for 3D streetlamps & logo
   root.add(new THREE.HemisphereLight(0xd9b8ff, 0x120a24, 0.9));
 
-  const LOOP_W = WORLD_STOPS_X.length * 16.5; // 115.5-unit seamless 360° boulevard ring
+  const LOOP_W = WORLD_STOPS_X.length * 16.5; // 132.0-unit seamless 360° boulevard ring
   const wrapNear = (baseX, cx) => cx + ((((baseX - cx + LOOP_W * 0.5) % LOOP_W) + LOOP_W) % LOOP_W) - LOOP_W * 0.5;
 
   return {
@@ -749,6 +769,7 @@ export async function buildContinuousWorld(onProgress) {
       jennie.group.position.x    = wrapNear(WORLD_STOPS_X[4], camX);
       claudia1.group.position.x  = wrapNear(WORLD_STOPS_X[5], camX);
       claudia2.group.position.x  = wrapNear(WORLD_STOPS_X[6], camX);
+      katseye.group.position.x   = wrapNear(WORLD_STOPS_X[7], camX);
 
       // Sculptural 3D K-TAP gentle hover + subtle 3D yaw turn
       logo.logoGroup.position.y = 0.22 + Math.sin(time * 1.45) * 0.06;
@@ -783,6 +804,10 @@ export async function buildContinuousWorld(onProgress) {
       claudia2.fgMat.uniforms.uTime.value = time;
       claudia2.reflMat.uniforms.uTime.value = time;
       claudia2.fgMesh.position.y = claudia2.baseY + Math.sin(time * 1.60 + 2.8) * 0.018;
+
+      katseye.fgMat.uniforms.uTime.value = time;
+      katseye.reflMat.uniforms.uTime.value = time;
+      katseye.fgMesh.position.y = katseye.baseY + Math.sin(time * 1.55 + 3.4) * 0.015;
     },
   };
 }

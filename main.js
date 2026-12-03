@@ -244,7 +244,7 @@ ui = mountKTapUI(
     mode: 'lobby',
     stopId: 'home',
     stopIdx: 2,
-    stopCount: 7,
+    stopCount: 8,
     station: null,
     difficulty: 'normal',
     bestScore: null,

@@ -21,6 +21,7 @@ ALLOWED_CHARTS = {
     "like_jennie_chart.json",
     "claudia_outsourced_chart.json",
     "claudia_disturbance_chart.json",
+    "katseye_hootie_chart.json",
 }
 
 mimetypes.add_type("model/gltf-binary", ".glb")

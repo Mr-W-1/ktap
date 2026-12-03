@@ -28,6 +28,7 @@ export class KTapLobby {
       { id: 'jennie',    kind: 'artist', station: byId('jennie'),    x: WORLD_STOPS_X[4], bloom: { strength: 0.28, radius: 0.44, threshold: 0.96 }, exposure: 1.00 },
       { id: 'claudia',   kind: 'artist', station: byId('claudia'),   x: WORLD_STOPS_X[5], bloom: { strength: 0.30, radius: 0.44, threshold: 0.95 }, exposure: 1.00 },
       { id: 'claudia2',  kind: 'artist', station: byId('claudia2'),  x: WORLD_STOPS_X[6], bloom: { strength: 0.30, radius: 0.44, threshold: 0.95 }, exposure: 1.00 },
+      { id: 'katseye',   kind: 'artist', station: byId('katseye'),   x: WORLD_STOPS_X[7], bloom: { strength: 0.28, radius: 0.44, threshold: 0.96 }, exposure: 1.00 },
     ];
 
     this.targetIdx = 2; // Default to K ✦ T A P Plaza (index 2, X = 0.0)
