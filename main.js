@@ -169,6 +169,7 @@ async function launchSong(station, { watch = false } = {}) {
   starting = true;
   lobbySound.setActive(false);
   audio.unlock();
+  songMode.primeVideo(station);
   audio.blip(watch ? 1040 : 1180, 0.08, 0.06);
   ui?.patch({ loading: true, loadingAction: watch ? 'watch' : 'play' });
   try {

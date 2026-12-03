@@ -469,31 +469,130 @@ export class SongMode {
     }
   }
 
+  _ensureVideoEl() {
+    if (this._vidEl) return this._vidEl;
+    const v = document.createElement('video');
+    v.muted = true;
+    v.defaultMuted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.crossOrigin = 'anonymous';
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.style.cssText = 'position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1;';
+    document.body.appendChild(v);
+    this._vidEl = v;
+    return v;
+  }
+
+  // Call synchronously inside Play/Watch tap handler so iOS Safari grants playback activation immediately!
+  primeVideo(station) {
+    const list = station?.song?.bgVideo;
+    if (!list?.length) return;
+    const v = this._ensureVideoEl();
+    v.muted = true;
+    v.defaultMuted = true;
+    // Only pre-point single-candidate videos synchronously (multi-candidate lists resolve via HEAD first)
+    if (list.length === 1 && v.src !== list[0]) {
+      v.src = list[0];
+      v.load();
+    }
+    const p = v.play();
+    if (p && typeof p.then === 'function') p.then(() => { if (!this.active) v.pause(); }).catch(() => {});
+  }
+
+  _bindVideoTexture(v) {
+    if (!v || !v.videoWidth || !v.videoHeight) return;
+    const tex = new THREE.VideoTexture(v);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    this._videoTex = tex;
+    this.bgUniforms.tSrc.value = tex;
+    this.bgUniforms.uSrcAspect.value = v.videoWidth / v.videoHeight;
+    if (this.watchMode && Number.isFinite(v.duration) && v.duration > 10) {
+      this.end = Math.min(this.cfg.end, v.duration);
+    }
+    this._layout();
+  }
+
   async _loadBackground() {
     const cfg = this.cfg;
+    this._bgLoadSeq = (this._bgLoadSeq || 0) + 1;
+    const loadId = this._bgLoadSeq;
     this.video = null;
+    this._videoTex = null;
     const videoList = this.params.has('video') ? (cfg.bgVideoCandidates || cfg.bgVideo || []) : (cfg.bgVideo || []);
+
+    // Load crisp poster image as immediate zero-flash fallback while streaming video initializes
+    const posterPromise = cfg.bgImage
+      ? new THREE.TextureLoader().loadAsync(cfg.bgImage).catch(() => null)
+      : Promise.resolve(null);
+
+    let chosenUrl = null;
+    let chosenEl = null;
     for (const url of videoList) {
-      const ok = await fetch(url, { method: 'HEAD' }).then((r) => r.ok && /video/.test(r.headers.get('content-type') || '')).catch(() => false);
-      if (!ok) continue;
-      const v = document.createElement('video');
-      Object.assign(v, { src: url, muted: true, playsInline: true, preload: 'auto', crossOrigin: 'anonymous' });
-      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      await new Promise((res) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', res, { once: true }); setTimeout(res, 4000); });
-      if (v.readyState >= 2) { this.video = v; break; }
+      if (videoList.length > 1) {
+        const ok = await fetch(url, { method: 'HEAD' }).then((r) => r.ok && /video/.test(r.headers.get('content-type') || '')).catch(() => false);
+        if (!ok) continue;
+      }
+      const v = this._ensureVideoEl();
+      v.muted = true;
+      v.defaultMuted = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      if (v.src !== url || v.error) {
+        v.src = url;
+        v.load();
+      }
+      if (v.readyState < 2) {
+        await new Promise((res) => {
+          let done = false;
+          const finish = () => { if (done) return; done = true; clearTimeout(tid); v.removeEventListener('loadeddata', finish); v.removeEventListener('canplay', finish); v.removeEventListener('error', finish); res(); };
+          const tid = setTimeout(finish, 9000);
+          v.addEventListener('loadeddata', finish, { once: true });
+          v.addEventListener('canplay', finish, { once: true });
+          v.addEventListener('error', finish, { once: true });
+        });
+      }
+      if (loadId !== this._bgLoadSeq) return;
+      if (v.error) continue;
+      chosenUrl = url;
+      chosenEl = v;
+      break;
     }
-    let tex;
-    if (this.video) {
-      tex = new THREE.VideoTexture(this.video);
-      this.bgUniforms.uSrcAspect.value = this.video.videoWidth / this.video.videoHeight;
+
+    if (chosenEl && chosenEl.readyState >= 2 && chosenEl.videoWidth > 0) {
+      this.video = chosenEl;
+      this._bindVideoTexture(chosenEl);
     } else {
-      tex = await new THREE.TextureLoader().loadAsync(cfg.bgImage).catch(() => null);
-      if (tex) this.bgUniforms.uSrcAspect.value = tex.image.width / tex.image.height;
-    }
-    if (tex) {
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-      this.bgUniforms.tSrc.value = tex;
+      const poster = await posterPromise;
+      if (loadId !== this._bgLoadSeq) return;
+      if (poster) {
+        poster.colorSpace = THREE.NoColorSpace;
+        poster.minFilter = THREE.LinearFilter;
+        poster.generateMipmaps = false;
+        this.bgUniforms.tSrc.value = poster;
+        this.bgUniforms.uSrcAspect.value = poster.image.width / poster.image.height;
+      }
+      // Still hot-swap to live video the instant slow cellular/CDN finishes buffering the first frame!
+      if (chosenEl && !chosenEl.error && chosenUrl) {
+        this.video = chosenEl;
+        const onReady = () => {
+          if (loadId !== this._bgLoadSeq || this.video !== chosenEl) return;
+          if (chosenEl.videoWidth > 0) {
+            this._bindVideoTexture(chosenEl);
+            if (this.active && !this.paused && !this.finished && this.audio.time >= 0) {
+              try { chosenEl.currentTime = Math.max(0, this.audio.time); } catch {}
+              chosenEl.play().catch(() => {});
+            }
+          }
+        };
+        chosenEl.addEventListener('loadeddata', onReady, { once: true });
+        chosenEl.addEventListener('canplay', onReady, { once: true });
+      }
     }
     this.bgUniforms.uFocus.value.set(cfg.focusX ?? 0.5, 1 - (cfg.focusY ?? 0.5));
   }
@@ -1625,6 +1724,9 @@ export class SongMode {
   }
 
   _render() {
+    if (this._videoTex && this.video && this.video.readyState >= 2) {
+      this._videoTex.needsUpdate = true;
+    }
     const r = this.renderer;
     r.info.reset();
     const prevTone = r.toneMapping;
