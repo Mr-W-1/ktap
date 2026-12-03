@@ -1275,6 +1275,52 @@ export class SongMode {
     const L = this.L;
     u.uTime.value = this.time;
 
+    if (this.watchMode) {
+      if (this.ready && !this.paused && !this.finished) {
+        const relT = t - (this.offset || 0);
+        if (this.video && relT >= 0) {
+          if (this.video.paused) this.video.play().catch(() => {});
+          if (Math.abs(this.video.currentTime - t) > 0.22 && this.time - (this._lastVidSeek || 0) > 1.2) {
+            this._lastVidSeek = this.time;
+            try { this.video.currentTime = t; } catch {}
+          }
+        }
+        if (t >= this.end) this._finish();
+      }
+
+      const kW = 1 - Math.exp(-dt * 8);
+      this.dim += (((this.finished) ? 0.55 : (this.paused ? 0.22 : 0)) - this.dim) * kW;
+      const curT = clamp(Math.max(0, t), 0, this.end);
+      const progW = clamp(curT / Math.max(0.1, this.end), 0, 1);
+
+      u.uBeat.value = 0;
+      u.uCA.value = 0;
+      u.uFever.value = 0;
+      u.uHyper.value = 0;
+      u.uZoom.value = 1.0;
+      u.uMiss.value = 0;
+      u.uShake.value = 0;
+      u.uDim.value = this.dim;
+      u.uHw.value = 0;
+      u.uHasRip.value = 0;
+      this.copyMat.uniforms.uBloom.value = 0.0;
+      this.glassGeo.instanceCount = 0;
+      this.holdGeo.setDrawRange(0, 0);
+      this.partGeo.setDrawRange(0, 0);
+
+      const fmtT = (sec) => {
+        const s = Math.max(0, Math.floor(sec));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      };
+      if (this.hud.watchTime) this.hud.watchTime.textContent = fmtT(curT);
+      if (this.hud.watchDur) this.hud.watchDur.textContent = fmtT(this.end);
+      if (this.hud.watchScrub && !this._scrubbing) this.hud.watchScrub.value = String(curT.toFixed(2));
+      if (this.hud.progFill) this.hud.progFill.style.transform = `scaleX(${progW})`;
+
+      this._render();
+      return;
+    }
+
     if (this.ready && !this.paused && !this.finished) {
       const relT = t - (this.offset || 0);
       if (relT < 0) {
@@ -1606,6 +1652,12 @@ export class SongMode {
     if (this.finished) return;
     this.finished = true;
     this._setFever(false);
+    if (this.watchMode) {
+      this.video?.pause();
+      this.audio.stop();
+      this.onUiPatch({ finished: true, paused: false, results: null });
+      return;
+    }
     const total = Math.max(1, this.judged);
     const acc = ((this.perfect + this.good * 0.6) / total) * 100;
     const grade = acc >= 97 ? 'S+' : acc >= 93 ? 'S' : acc >= 85 ? 'A' : acc >= 75 ? 'B' : acc >= 60 ? 'C' : 'D';

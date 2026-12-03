@@ -250,9 +250,22 @@ body {
 }
 .lb-bottom > * { pointer-events: auto; }
 
-/* Compact Artist Track Pill + Genuine Glisse Play Button */
+/* Compact Artist Track Pill + Genuine Glisse Play & Watch Buttons */
 .sc-action-row {
   width: 100%; display: flex; align-items: center; gap: 8px;
+}
+.sc-action-stack {
+  width: 100%; display: flex; flex-direction: column; gap: 7px;
+}
+.sc-mode-row {
+  width: 100%; display: grid; grid-template-columns: 1fr 1.15fr; gap: 8px;
+}
+.kt-watch-btn {
+  width: 100% !important; height: 42px !important; padding: 0 14px !important;
+  border-radius: 999px !important; font-weight: 700 !important; letter-spacing: 0.04em;
+}
+.kt-play-grow {
+  width: 100% !important;
 }
 .sc-track-pill {
   flex: 1; min-width: 0; height: 42px; border-radius: 999px; padding: 0 15px;
@@ -517,7 +530,7 @@ body {
 /* ───────────────────── First-Load Add-to-Home-Screen Glisse Prompt ───────────────────── */
 .a2hs-wrap {
   position: fixed; left: 12px; right: 12px;
-  bottom: calc(var(--safe-b) + 66px);
+  bottom: calc(var(--safe-b) + 112px);
   z-index: 45; display: flex; justify-content: center; pointer-events: none;
   animation: a2hsSlide 0.42s var(--spring) forwards;
 }
@@ -631,4 +644,66 @@ body {
 .kt-submit-hint {
   font-size: 10.5px; font-weight: 700; color: var(--cyan);
   letter-spacing: 0.04em; text-align: center; margin-top: 2px;
+}
+
+/* ───────────────────── Watch Performance Mode (Unobstructed Cinema HUD) ───────────────────── */
+.kt-watch-tap {
+  position: fixed; inset: 0; z-index: 31; pointer-events: auto;
+  background: transparent; cursor: pointer;
+}
+.kt-watch-top {
+  position: fixed; left: 10px; right: 10px; top: calc(var(--safe-t) + 10px); z-index: 34;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px;
+  opacity: 0; transform: translateY(-10px); pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s var(--spring);
+}
+.kt-watch-top.show {
+  opacity: 1; transform: translateY(0); pointer-events: auto;
+}
+.kt-watch-pill-btn, .kt-watch-play-switch {
+  height: 36px; padding: 0 12px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer;
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+.kt-watch-pill-btn:active, .kt-watch-play-switch:active { transform: scale(0.92); }
+.kt-watch-play-switch {
+  background: color-mix(in srgb, var(--sw-accent, #ff4fd8) 38%, rgba(16, 12, 30, 0.56));
+  border-color: color-mix(in srgb, var(--sw-accent, #ff4fd8) 65%, rgba(255, 255, 255, 0.25));
+}
+.kt-watch-meta {
+  height: 36px; border-radius: 999px; padding: 0 12px; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.kt-watch-badge {
+  font-size: 7.5px; font-weight: 800; letter-spacing: 0.22em; color: var(--cyan); line-height: 1;
+}
+.kt-watch-title {
+  font-size: 11px; font-weight: 700; color: #fff; line-height: 1.1;
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kt-watch-bar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 14px); z-index: 34;
+  max-width: 460px; margin: 0 auto;
+  height: 46px; border-radius: 999px; padding: 0 14px 0 8px;
+  display: flex; align-items: center; gap: 10px;
+  opacity: 0; transform: translateY(14px); pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s var(--spring);
+}
+.kt-watch-bar.show {
+  opacity: 1; transform: translateY(0); pointer-events: auto;
+}
+.kt-watch-playpause {
+  width: 32px; height: 32px; border-radius: 999px; border: 0;
+  background: rgba(255, 255, 255, 0.14); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  cursor: pointer; transition: transform 0.14s ease, background 0.16s ease;
+}
+.kt-watch-playpause:active { transform: scale(0.88); background: rgba(255, 255, 255, 0.24); }
+.kt-watch-time {
+  font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86); min-width: 30px; text-align: center; flex-shrink: 0;
+}
+.kt-watch-scrub {
+  flex: 1; min-width: 0; height: 4px; accent-color: var(--accent, #ff4fd8); cursor: pointer;
 }

@@ -164,16 +164,16 @@ function goStop(idxOrId) {
   syncLobbyUI();
 }
 
-async function launchSong(station) {
+async function launchSong(station, { watch = false } = {}) {
   if (starting || !station || station.comingSoon || !station.song) return;
   starting = true;
   lobbySound.setActive(false);
   audio.unlock();
-  audio.blip(1180, 0.08, 0.06);
-  ui?.patch({ loading: true });
+  audio.blip(watch ? 1040 : 1180, 0.08, 0.06);
+  ui?.patch({ loading: true, loadingAction: watch ? 'watch' : 'play' });
   try {
     const quick = new URLSearchParams(location.search).has('quick');
-    await songMode.prepare(station, { difficulty, quick });
+    await songMode.prepare(station, { difficulty, quick, watch });
     mode = 'song';
     lobbySound.setActive(false);
     await songMode.start();
@@ -181,7 +181,7 @@ async function launchSong(station) {
     console.error('[K-Tap] Failed to start song:', err);
     lobbySound.setActive(true);
   } finally {
-    ui?.patch({ loading: false });
+    ui?.patch({ loading: false, loadingAction: null });
     starting = false;
   }
 }
@@ -257,6 +257,9 @@ ui = mountKTapUI(
     homeBoard: { loading: true, rows: [] },
     leaderboard: { open: false, stationId: 'all', diffKey: 'all', loading: false, configured: isLeaderboardConfigured(), tableMissing: false, rows: [], localBest: null, error: null },
     loading: false,
+    loadingAction: null,
+    watchMode: false,
+    watchDuration: 0,
     paused: false,
     finished: false,
     fever: false,
@@ -388,7 +391,34 @@ ui = mountKTapUI(
     },
     playSong() {
       ui.patch({ submitState: { status: 'idle', error: null } });
-      launchSong(lobby.currentStop?.station);
+      launchSong(lobby.currentStop?.station, { watch: false });
+    },
+    watchSong() {
+      ui.patch({ submitState: { status: 'idle', error: null } });
+      launchSong(lobby.currentStop?.station, { watch: true });
+    },
+    switchToPlay() {
+      const st = songMode.station || lobby.currentStop?.station;
+      if (!st) return;
+      audio.blip(1180, 0.05, 0.045);
+      songMode.exit();
+      ui.patch({ submitState: { status: 'idle', error: null } });
+      launchSong(st, { watch: false });
+    },
+    toggleWatchPlay() {
+      if (songMode.finished) {
+        songMode.restart();
+      } else if (songMode.paused) {
+        songMode.resume();
+      } else {
+        songMode.pause();
+      }
+    },
+    setScrubbing(v) {
+      songMode.setScrubbing(v);
+    },
+    seekSong(sec) {
+      songMode.seek(sec);
     },
     pauseSong() {
       audio.blip(1150, 0.04, 0.04);
@@ -474,14 +504,17 @@ addEventListener('keydown', (e) => {
     syncLobbyUI();
     refreshHomeBoard();
 
-    const playId = new URLSearchParams(location.search).get('play');
-    if (playId) {
-      const st = STATIONS.find((s) => s.id === playId && !s.comingSoon);
+    const qParams = new URLSearchParams(location.search);
+    const playId = qParams.get('play');
+    const watchId = qParams.get('watch');
+    const autoId = playId || watchId;
+    if (autoId) {
+      const st = STATIONS.find((s) => s.id === autoId && !s.comingSoon);
       if (st) {
         const stopIdx = lobby.stops.findIndex((s) => s.id === st.id);
         if (stopIdx >= 0) lobby.snapTo(stopIdx);
         syncLobbyUI();
-        await launchSong(st);
+        await launchSong(st, { watch: Boolean(watchId && !playId) });
       }
     } else {
       // If browser permits autoplay, begin the ambient night-city soundscape immediately; otherwise starts on first touch!

@@ -67,12 +67,19 @@ export class KTapLobby {
   }
 
   goTo(idx) {
-    // Clamp cleanly along the long 3D boulevard (0 -> 1 -> 2, and back!)
-    const next = Math.max(0, Math.min(this.stops.length - 1, idx));
-    if (next === this.targetIdx) return;
+    // Seamless 360° loop around all 7 boulevard stops (Kylie <-> Claudia Sector 02 wraps smoothly!)
+    const n = this.stops.length;
+    const step = WORLD_STOPS_X[1] - WORLD_STOPS_X[0];
+    const next = ((idx % n) + n) % n;
+    if (next === this.targetIdx && idx === this.targetIdx) return;
+    // Shortest signed step delta around the 7-stop ring so Kylie (-1) glides smoothly left into Claudia 2!
+    let delta = next - this.targetIdx;
+    if (delta > n / 2) delta -= n;
+    if (delta < -n / 2) delta += n;
+    if (delta === 0) return;
     this.audio.whoosh(0.06);
     this.targetIdx = next;
-    this.targetX = this.stops[next].x;
+    this.targetX += delta * step;
   }
 
   goToId(id) {
@@ -80,17 +87,10 @@ export class KTapLobby {
     if (idx >= 0) this.goTo(idx);
   }
 
-  // Live 1:1 finger drag dollies the 3D camera directly sideways along the continuous boulevard!
+  // Live 1:1 finger drag dollies the 3D camera seamlessly in either direction around the 360° boulevard!
   setDrag(normX) {
     const step = WORLD_STOPS_X[1] - WORLD_STOPS_X[0];
-    // Elastic soft resistance at the far left/right ends of the boulevard
-    const raw = this.targetX + normX * step;
-    const minX = WORLD_STOPS_X[0];
-    const maxX = WORLD_STOPS_X[WORLD_STOPS_X.length - 1];
-    let clamped = raw;
-    if (raw < minX) clamped = minX + (raw - minX) * 0.25;
-    if (raw > maxX) clamped = maxX + (raw - maxX) * 0.25;
-    this.dragX = clamped - this.targetX;
+    this.dragX = normX * step;
   }
 
   setTilt(nx, ny) {
@@ -142,7 +142,7 @@ export class KTapLobby {
     const lookLeadX = Math.max(-1.2, Math.min(1.2, this.velX * 0.045));
     this.camera.lookAt(this.curX + lookLeadX, swayY * 0.35, -8.5);
 
-    this.world?.update(this.time, dt, { dpr: this.R.dpr });
+    this.world?.update(this.time, dt, { dpr: this.R.dpr, camX });
     this.R.render(this.scene, this.camera);
   }
 }

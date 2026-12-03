@@ -216,11 +216,11 @@ function buildSculpturalKTapLogo() {
 }
 
 function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2) {
-  // ONE continuous 142-unit-wide panoramic wall at Z = -10.5 blending all 7 wide 16:9 photoreal
-  // night cityscapes (Melbourne -> Sydney -> K-TAP -> Bangkok -> Gangnam -> Dystopia 01 -> Dystopia 02)!
-  const wallW = 142.0;
+  // Infinite 360° Seamless Panoramic Wall: travels with camera X while wrapping world X modulo 115.5 (7 stops × 16.5),
+  // so swiping left past Kylie (Melbourne) morphs seamlessly into Claudia (Sector 02) and vice versa!
+  const wallW = 48.0;
   const wallH = 14.8;
-  const geo = new THREE.PlaneGeometry(wallW, wallH, 200, 24);
+  const geo = new THREE.PlaneGeometry(wallW, wallH, 72, 24);
   // Subtle concave world wrap-around & gentle foreground ground slope at bottom
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -267,10 +267,9 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
       varying float vWorldX;
 
       // Sample a 16:9 city plate centered at world X = centerX with 1:1 natural aspect ratio
-      // (plate natural world width at wallH=14.8 is 14.8 * 1.7917 = 26.52 units!)
-      vec3 samplePlate(sampler2D tex, float centerX, float uBias, float vShift, vec2 uv) {
+      vec3 samplePlate(sampler2D tex, float wx, float centerX, float uBias, float vShift, vec2 uv) {
         float plateW = 26.52;
-        float u = clamp((vWorldX - centerX) / plateW + 0.5 + uBias, 0.002, 0.998);
+        float u = clamp((wx - centerX) / plateW + 0.5 + uBias, 0.002, 0.998);
         // Scale vertically when shifting horizon so bottom wet stones NEVER clamp-stretch!
         float v = clamp(uv.y * (1.0 - vShift), 0.002, 0.998);
         return texture2D(tex, vec2(u, v)).rgb;
@@ -278,6 +277,8 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
 
       void main() {
         vec2 uv = vUv;
+        // Wrap world X seamlessly into one 7-stop 115.5-unit ring: [-41.25, +74.25)
+        float wx = mod(vWorldX + 41.25, 115.5) - 41.25;
 
         // Animated rain-slicked puddle micro-ripples across the entire wet street bottom (v < 0.36)!
         float puddle = smoothstep(0.37, 0.24, uv.y);
@@ -287,57 +288,63 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
           uv.y = clamp(uv.y + (r1 * 0.65 + r2 * 0.35) * puddle * 0.0009, 0.002, 0.998);
         }
 
-        // Seamless organic crossfade across all 7 continuous districts along ONE world X axis!
-        // Single/dual-plate branching keeps mobile GPU texture bandwidth minimal.
-        float wM  = smoothstep(-22.0, -27.5, vWorldX);
-        float wS  = smoothstep( -5.5, -11.0, vWorldX);
-        float wB  = smoothstep(  5.5,  11.0, vWorldX);
-        float wG  = smoothstep( 22.0,  27.5, vWorldX);
-        float wD1 = smoothstep( 38.5,  44.0, vWorldX);
-        float wD2 = smoothstep( 55.0,  60.5, vWorldX);
+        // Seamless organic crossfade across all 7 districts + 360° wrap between Melbourne (-33) & Dystopia 2 (+66)!
+        float wWrapL = smoothstep(-38.5, -44.0, wx);
+        float wM     = smoothstep(-22.0, -27.5, wx);
+        float wS     = smoothstep( -5.5, -11.0, wx);
+        float wB     = smoothstep(  5.5,  11.0, wx);
+        float wG     = smoothstep( 22.0,  27.5, wx);
+        float wD1    = smoothstep( 38.5,  44.0, wx);
+        float wD2    = smoothstep( 55.0,  60.5, wx);
+        float wWrapR = smoothstep( 71.5,  77.0, wx);
 
         vec3 col;
-        if (wM > 0.999) {
-          col = samplePlate(tMelbourne, -33.0, -0.02, 0.13, uv);
+        if (wWrapL > 0.001) {
+          col = mix(samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), samplePlate(tDystopia2, wx, -49.5, 0.00, 0.00, uv), wWrapL);
+        } else if (wM > 0.999) {
+          col = samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv);
         } else if (wM > 0.001) {
-          col = mix(samplePlate(tSydney, -16.5, -0.06, 0.13, uv), samplePlate(tMelbourne, -33.0, -0.02, 0.13, uv), wM);
+          col = mix(samplePlate(tSydney, wx, -16.5, -0.06, 0.13, uv), samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), wM);
         } else if (wS > 0.999) {
-          col = samplePlate(tSydney, -16.5, -0.06, 0.13, uv);
+          col = samplePlate(tSydney, wx, -16.5, -0.06, 0.13, uv);
         } else if (wS > 0.001) {
-          col = mix(samplePlate(tPlaza, 0.0, 0.00, 0.00, uv), samplePlate(tSydney, -16.5, -0.06, 0.13, uv), wS);
+          col = mix(samplePlate(tPlaza, wx, 0.0, 0.00, 0.00, uv), samplePlate(tSydney, wx, -16.5, -0.06, 0.13, uv), wS);
         } else if (wB < 0.001) {
-          col = samplePlate(tPlaza, 0.0, 0.00, 0.00, uv);
+          col = samplePlate(tPlaza, wx, 0.0, 0.00, 0.00, uv);
         } else if (wB < 0.999) {
-          col = mix(samplePlate(tPlaza, 0.0, 0.00, 0.00, uv), samplePlate(tBangkok, 16.5, 0.03, 0.00, uv), wB);
+          col = mix(samplePlate(tPlaza, wx, 0.0, 0.00, 0.00, uv), samplePlate(tBangkok, wx, 16.5, 0.03, 0.00, uv), wB);
         } else if (wG < 0.001) {
-          col = samplePlate(tBangkok, 16.5, 0.03, 0.00, uv);
+          col = samplePlate(tBangkok, wx, 16.5, 0.03, 0.00, uv);
         } else if (wG < 0.999) {
-          col = mix(samplePlate(tBangkok, 16.5, 0.03, 0.00, uv), samplePlate(tGangnam, 33.0, 0.08, 0.00, uv), wG);
+          col = mix(samplePlate(tBangkok, wx, 16.5, 0.03, 0.00, uv), samplePlate(tGangnam, wx, 33.0, 0.08, 0.00, uv), wG);
         } else if (wD1 < 0.001) {
-          col = samplePlate(tGangnam, 33.0, 0.08, 0.00, uv);
+          col = samplePlate(tGangnam, wx, 33.0, 0.08, 0.00, uv);
         } else if (wD1 < 0.999) {
-          col = mix(samplePlate(tGangnam, 33.0, 0.08, 0.00, uv), samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv), wD1);
+          col = mix(samplePlate(tGangnam, wx, 33.0, 0.08, 0.00, uv), samplePlate(tDystopia1, wx, 49.5, 0.00, 0.00, uv), wD1);
         } else if (wD2 < 0.001) {
-          col = samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv);
+          col = samplePlate(tDystopia1, wx, 49.5, 0.00, 0.00, uv);
         } else if (wD2 < 0.999) {
-          col = mix(samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv), samplePlate(tDystopia2, 66.0, 0.00, 0.00, uv), wD2);
+          col = mix(samplePlate(tDystopia1, wx, 49.5, 0.00, 0.00, uv), samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv), wD2);
+        } else if (wWrapR > 0.001) {
+          col = mix(samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv), samplePlate(tMelbourne, wx, 82.5, -0.02, 0.13, uv), wWrapR);
         } else {
-          col = samplePlate(tDystopia2, 66.0, 0.00, 0.00, uv);
+          col = samplePlate(tDystopia2, wx, 66.0, 0.00, 0.00, uv);
         }
 
-        float seamM = exp(-pow((vWorldX + 24.75) / 2.2, 2.0));
-        float seam0 = exp(-pow((vWorldX +  8.25) / 2.2, 2.0));
-        float seam1 = exp(-pow((vWorldX -  8.25) / 2.2, 2.0));
-        float seam2 = exp(-pow((vWorldX - 24.75) / 2.2, 2.0));
-        float seam3 = exp(-pow((vWorldX - 41.25) / 2.2, 2.0));
-        float seam4 = exp(-pow((vWorldX - 57.75) / 2.2, 2.0));
-        col *= 1.0 - (seamM + seam0 + seam1 + seam2 + seam3 + seam4) * 0.34 * smoothstep(0.18, 0.55, uv.y);
+        float seamWrap = exp(-pow((wx + 41.25) / 2.2, 2.0)) + exp(-pow((wx - 74.25) / 2.2, 2.0));
+        float seamM = exp(-pow((wx + 24.75) / 2.2, 2.0));
+        float seam0 = exp(-pow((wx +  8.25) / 2.2, 2.0));
+        float seam1 = exp(-pow((wx -  8.25) / 2.2, 2.0));
+        float seam2 = exp(-pow((wx - 24.75) / 2.2, 2.0));
+        float seam3 = exp(-pow((wx - 41.25) / 2.2, 2.0));
+        float seam4 = exp(-pow((wx - 57.75) / 2.2, 2.0));
+        col *= 1.0 - (seamWrap + seamM + seam0 + seam1 + seam2 + seam3 + seam4) * 0.34 * smoothstep(0.18, 0.55, uv.y);
 
         // Crisp photographic contrast through ACESFilmicToneMapping
         col = pow(max(col, vec3(0.0)), vec3(1.06)) * 1.12;
 
-        // Subtle dark atmospheric veil strictly behind the K-TAP 3D Logo (X around 0) so the 3D neon letters pop!
-        float hubDark = exp(-pow(vWorldX / 5.2, 2.0)) * smoothstep(0.18, 0.56, uv.y);
+        // Subtle dark atmospheric veil strictly behind the K-TAP 3D Logo (wx around 0) so the 3D neon letters pop!
+        float hubDark = exp(-pow(wx / 5.2, 2.0)) * smoothstep(0.18, 0.56, uv.y);
         col *= 1.0 - hubDark * 0.24;
 
         // Subtle selective neon sign & puddle glow pulse (never blows out highlights!)
@@ -355,7 +362,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
   });
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(16.5, 0.22, -10.5);
+  mesh.position.set(0, 0.22, -10.5);
   return { mesh, mat };
 }
 
@@ -596,15 +603,17 @@ function buildWorldAtmosphere() {
   geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
   geo.setAttribute('aColor', new THREE.BufferAttribute(cols, 3));
 
-  const uniforms = { uTime: { value: 0 }, uDpr: { value: Math.min(devicePixelRatio || 1, 2) } };
+  const uniforms = { uTime: { value: 0 }, uDpr: { value: Math.min(devicePixelRatio || 1, 2) }, uCamX: { value: 0 } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `
       attribute float aSize; attribute float aPhase; attribute vec3 aColor;
-      uniform float uTime; uniform float uDpr;
+      uniform float uTime; uniform float uDpr; uniform float uCamX;
       varying vec3 vColor; varying float vTw;
       void main() {
         vec3 p = position;
+        // Wrap floating 3D stardust seamlessly around uCamX across the 115.5-unit 360° boulevard!
+        p.x = uCamX + mod(p.x - uCamX + 57.75, 115.5) - 57.75;
         p.x += sin(uTime * 0.45 + aPhase) * 0.16;
         p.y += sin(uTime * 0.65 + aPhase * 1.4) * 0.18;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -718,13 +727,28 @@ export async function buildContinuousWorld(onProgress) {
   // Ambient & accent lighting for 3D streetlamps & logo
   root.add(new THREE.HemisphereLight(0xd9b8ff, 0x120a24, 0.9));
 
+  const LOOP_W = WORLD_STOPS_X.length * 16.5; // 115.5-unit seamless 360° boulevard ring
+  const wrapNear = (baseX, cx) => cx + ((((baseX - cx + LOOP_W * 0.5) % LOOP_W) + LOOP_W) % LOOP_W) - LOOP_W * 0.5;
+
   return {
     root,
     update(time, dt, ctx = {}) {
+      const camX = Number.isFinite(ctx.camX) ? ctx.camX : 0;
+      pano.mesh.position.x = camX;
       pano.mat.uniforms.uTime.value = time;
       logo.logoMat.uniforms.uTime.value = time;
       atmo.uniforms.uTime.value = time;
+      atmo.uniforms.uCamX.value = camX;
       if (ctx.dpr) atmo.uniforms.uDpr.value = ctx.dpr;
+
+      // Keep every stop anchor wrapped seamlessly to the nearest periodic copy of camX!
+      kylie.group.position.x     = wrapNear(WORLD_STOPS_X[0], camX);
+      straykids.group.position.x = wrapNear(WORLD_STOPS_X[1], camX);
+      logo.anchor.position.x     = wrapNear(WORLD_STOPS_X[2], camX);
+      lisa.group.position.x      = wrapNear(WORLD_STOPS_X[3], camX);
+      jennie.group.position.x    = wrapNear(WORLD_STOPS_X[4], camX);
+      claudia1.group.position.x  = wrapNear(WORLD_STOPS_X[5], camX);
+      claudia2.group.position.x  = wrapNear(WORLD_STOPS_X[6], camX);
 
       // Sculptural 3D K-TAP gentle hover + subtle 3D yaw turn
       logo.logoGroup.position.y = 0.22 + Math.sin(time * 1.45) * 0.06;
