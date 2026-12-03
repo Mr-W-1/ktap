@@ -20,6 +20,8 @@ export const BG_FRAG = /* glsl */`
   uniform float uDpr, uTime;
   uniform float uZoom, uBeat, uCA, uFever, uHyper, uDim, uMiss, uShake;
   uniform float uTopY, uPadY, uCx, uLaneW, uTopSpread, uHw;
+  uniform float uLayoutMode;
+  uniform vec2 uScreenBounds; // CSS px: x = cinema screen top, y = cinema screen bottom (mirror horizon)
   uniform float uFlash[4];
   uniform float uPress[4];
   uniform vec3 uLaneCol[4];
@@ -76,9 +78,77 @@ export const BG_FRAG = /* glsl */`
     vec2 dir = s - 0.5;
     float ca = 0.0022 + uCA * 0.011;
     vec3 col;
-    col.r = texture2D(tSrc, coverUv(s + dir * ca)).r;
-    col.g = texture2D(tSrc, coverUv(s)).g;
-    col.b = texture2D(tSrc, coverUv(s - dir * ca)).b;
+    if (uLayoutMode > 0.5) {
+      // ── CINEMA TOP-SCREEN + GLOSSY STAGE-FLOOR MIRROR REFLECTION (widescreen MVs!) ──
+      float scrTop = uScreenBounds.x;
+      float scrBot = uScreenBounds.y;
+      float scrH = max(1.0, scrBot - scrTop);
+      float scrW = scrH * uSrcAspect;
+      float scrL = (cssRes.x - scrW) * 0.5;
+      vec2 cssShk = css + vec2(sin(uTime * 61.0), cos(uTime * 53.0)) * uShake * 4.5;
+
+      if (cssShk.y >= scrTop && cssShk.y <= scrBot) {
+        // Crisp edge-to-edge widescreen Music Video screen at the top!
+        float u = (cssShk.x - scrL) / scrW;
+        float v = 1.0 - (cssShk.y - scrTop) / scrH;
+        // Subtle beat-synced zoom inside the cinema frame
+        vec2 muv = (vec2(u, v) - 0.5) / (1.0 + uBeat * 0.012 + uHyper * 0.018) + 0.5;
+        if (muv.x >= 0.0 && muv.x <= 1.0) {
+          vec2 caOff = (muv - 0.5) * (ca * 0.75);
+          col.r = texture2D(tSrc, clamp(muv + caOff, 0.001, 0.999)).r;
+          col.g = texture2D(tSrc, clamp(muv, 0.001, 0.999)).g;
+          col.b = texture2D(tSrc, clamp(muv - caOff, 0.001, 0.999)).b;
+        } else {
+          // Dark theatre side wings on ultra-wide desktop monitors with soft edge ambient glow
+          vec3 edgeSample = texture2D(tSrc, vec2(clamp(muv.x, 0.02, 0.98), clamp(muv.y, 0.02, 0.98))).rgb;
+          float sideDist = min(abs(muv.x), abs(muv.x - 1.0));
+          col = vec3(0.02, 0.015, 0.035) + edgeSample * exp(-sideDist * 7.0) * 0.34;
+        }
+        // Subtle cinema edge bevel top/bottom
+        float topEdge = smoothstep(0.0, 0.025, 1.0 - v);
+        col *= 0.85 + 0.15 * topEdge;
+      } else if (cssShk.y < scrTop) {
+        // Sleek dark obsidian cinema header behind the HUD pills with soft Ambilight glow from top of MV!
+        float dAbove = (scrTop - cssShk.y) / max(1.0, scrTop);
+        float u = clamp((cssShk.x - scrL) / scrW, 0.02, 0.98);
+        vec3 amb = texture2D(tSrc, vec2(u, 0.94)).rgb;
+        col = vec3(0.022, 0.018, 0.040) + amb * exp(-dAbove * 2.8) * 0.42;
+      } else {
+        // ── SHINY OBSIDIAN CONCERT STAGE FLOOR MIRRORING THE LIVE MV UNDER THE GAME AREA! ──
+        float floorH = max(1.0, cssRes.y - scrBot);
+        float dNorm = clamp((css.y - scrBot) / floorH, 0.0, 1.0); // 0 right at screen bottom, 1 at screen footer
+        // Perspective vertical reflection + reactive liquid shockwave ripples from note hits!
+        float microRip = sin(dNorm * 88.0 - uTime * 2.4 + sin(css.x * 0.035 + uTime * 0.7) * 1.6) * 0.0045 * (0.25 + dNorm);
+        float reflU = (css.x + disp.x * 0.9 - scrL) / scrW + microRip;
+        float reflV = clamp(pow(dNorm, 0.78) * 0.92 + (disp.y / floorH) * 0.35, 0.004, 0.996);
+
+        // Glossy horizontal reflection spread (sharp mirror near horizon, silky polished sheen near pads!)
+        float glossSpread = (0.002 + dNorm * 0.018);
+        vec3 r0 = texture2D(tSrc, vec2(clamp(reflU - glossSpread, 0.004, 0.996), reflV)).rgb;
+        vec3 r1 = texture2D(tSrc, vec2(clamp(reflU,               0.004, 0.996), reflV)).rgb;
+        vec3 r2 = texture2D(tSrc, vec2(clamp(reflU + glossSpread, 0.004, 0.996), reflV)).rgb;
+        vec3 reflCol = r0 * 0.25 + r1 * 0.50 + r2 * 0.25;
+
+        // Wing fade on desktop if wider than video
+        float inSpan = smoothstep(-0.18, 0.04, reflU) * smoothstep(1.18, 0.96, reflU);
+        // Realistic polished dark-glass Fresnel falloff: strong crisp reflection near seam, deep glossy obsidian below
+        float reflStrength = mix(0.68, 0.22, pow(dNorm, 0.72)) * (0.85 + 0.15 * uBeat) * mix(0.35, 1.0, inSpan);
+        vec3 obsidianBase = mix(vec3(0.032, 0.024, 0.055), vec3(0.014, 0.010, 0.026), dNorm);
+        // Subtle specular sheen streaks across the polished floor surface
+        float floorSpec = exp(-pow((css.x / cssRes.x - 0.5) * 2.2, 2.0)) * (0.04 + 0.05 * (1.0 - dNorm));
+        col = obsidianBase + reflCol * reflStrength + vec3(0.35, 0.45, 0.70) * floorSpec;
+      }
+
+      // Luminous razor horizon light-bar where the Cinema Screen meets the Glossy Stage Floor!
+      float seamDist = abs(cssShk.y - scrBot);
+      float seamGlow = exp(-seamDist * seamDist / 10.0) * 0.65 + exp(-seamDist / 22.0) * 0.16;
+      vec3 seamTint = mix(vec3(0.82, 0.92, 1.0), vec3(1.0, 0.36, 0.84), 0.35 + uHyper * 0.45);
+      col += seamTint * seamGlow * (0.80 + 0.30 * uBeat);
+    } else {
+      col.r = texture2D(tSrc, coverUv(s + dir * ca)).r;
+      col.g = texture2D(tSrc, coverUv(s)).g;
+      col.b = texture2D(tSrc, coverUv(s - dir * ca)).b;
+    }
 
     // Subtle rich concert grade
     float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -109,40 +179,40 @@ export const BG_FRAG = /* glsl */`
     col += lc * beam * 0.68 * uHw;
     col += lc * uPress[li] * exp(-within * within * 6.0) * smoothstep(0.45, 1.05, f) * 0.24 * inLane * uHw;
 
-    // Crisp luminous judgement rail glow (turns electric K-Pop rose-pearl in Hyperdrive x8!)
+    // Crisp luminous judgement rail glow (subtle rose-pearl accent in Hyperdrive x8!)
     float jl = (f - 1.0) * (uPadY - uTopY);
-    vec3 railCol = mix(vec3(1.0, 0.88, 1.0), vec3(1.0, 0.58, 0.94), uHyper);
-    col += railCol * exp(-jl * jl / 36.0) * smoothstep(2.22, 1.92, abs(lx)) * (0.14 + 0.24 * uBeat + 0.34 * uHyper) * uHw;
+    vec3 railCol = mix(vec3(1.0, 0.88, 1.0), vec3(1.0, 0.72, 0.96), uHyper);
+    col += railCol * exp(-jl * jl / 36.0) * smoothstep(2.22, 1.92, abs(lx)) * (0.14 + 0.20 * uBeat + 0.14 * uHyper) * uHw;
 
-    // ── HYPERDRIVE x8 K-POP CONCERT MODE: scrolling pink/violet/cyan beat-bars + lightstick warp streaks! ──
+    // ── HYPERDRIVE x8 K-POP CONCERT MODE (sleek & refined — enhances highway without washing out artist/video!) ──
     if (uHyper > 0.01) {
-      // Scrolling perspective concert stage beat-bars rushing down the highway
+      // Subtle translucent beat-pulse bars gliding down the 3D highway
       float zDepth = 1.0 / max(0.16, f + 0.14);
-      float barWave = pow(max(0.0, cos(zDepth * 5.2 - uTime * 11.5)), 14.0);
-      vec3 hCol = kpopGrad(f * 0.55 - uTime * 0.42);
-      col += hCol * barWave * inHw * (0.36 + 0.30 * uBeat) * uHyper * uHw;
+      float barWave = pow(max(0.0, cos(zDepth * 5.2 - uTime * 10.5)), 16.0);
+      vec3 hCol = kpopGrad(f * 0.55 - uTime * 0.40);
+      col += hCol * barWave * inHw * (0.16 + 0.12 * uBeat) * uHyper * uHw;
 
-      // Blazing holographic K-Pop outer highway rails (pink <-> violet <-> cyan)
-      float outerRail = exp(-pow((abs(lx) - 2.0) * 14.0, 2.0)) * smoothstep(-0.04, 0.35, f);
-      col += mix(hCol, vec3(1.0, 0.86, 0.98), 0.32) * outerRail * (0.76 + 0.48 * uBeat) * uHyper * uHw;
+      // Crisp razor-thin holographic outer highway rails
+      float outerRail = exp(-pow((abs(lx) - 2.0) * 18.0, 2.0)) * smoothstep(-0.04, 0.35, f);
+      col += mix(hCol, vec3(1.0, 0.90, 0.98), 0.32) * outerRail * (0.36 + 0.18 * uBeat) * uHyper * uHw;
 
-      // Warp light-speed streaks racing down the left & right concert wings
-      float wingMask = smoothstep(0.56, 0.96, abs(s.x - 0.5) * 2.0);
-      float streakCol = floor(s.x * 46.0);
+      // Delicate whisper-thin lightstick warp streaks strictly on the far outer screen margins
+      float wingMask = smoothstep(0.76, 0.98, abs(s.x - 0.5) * 2.0);
+      float streakCol = floor(s.x * 54.0);
       float stHash = hash12(vec2(streakCol, 7.13));
-      float stY = fract(s.y * (1.8 + stHash * 2.4) + uTime * (2.6 + stHash * 2.8) + stHash * 9.0);
-      float streak = smoothstep(0.0, 0.12, stY) * smoothstep(0.45, 0.08, stY) * step(0.62, stHash);
+      float stY = fract(s.y * (1.8 + stHash * 2.4) + uTime * (2.4 + stHash * 2.4) + stHash * 9.0);
+      float streak = smoothstep(0.0, 0.12, stY) * smoothstep(0.42, 0.08, stY) * step(0.68, stHash);
       vec3 stCol = kpopGrad(stHash * 3.0 + uTime * 0.25);
-      col += stCol * streak * wingMask * (0.60 + 0.36 * uBeat) * uHyper;
+      col += stCol * streak * wingMask * (0.26 + 0.14 * uBeat) * uHyper;
     }
 
     col += ripAdd;
 
-    // Fever & Hyperdrive: pure K-Pop neon pink / ultraviolet / cyber-cyan concert aura (zero green!)
+    // Fever & Hyperdrive: sleek thin K-Pop pink/violet/cyan edge frame (leaves center 87% crystal clear!)
     vec2 e2 = abs(s - 0.5) * 2.0;
     float ed = max(e2.x, e2.y * 0.98);
-    vec3 irid = kpopGrad(uTime * (0.16 + uHyper * 0.34) + s.y * 0.55 + s.x * 0.35);
-    col += irid * smoothstep(0.78 - uHyper * 0.08, 1.0, ed) * (uFever * 0.62 + uHyper * (0.52 + 0.26 * uBeat));
+    vec3 irid = kpopGrad(uTime * (0.16 + uHyper * 0.28) + s.y * 0.55 + s.x * 0.35);
+    col += irid * smoothstep(0.87, 1.0, ed) * (uFever * 0.24 + uHyper * (0.24 + 0.10 * uBeat));
 
     // Vignette breathing with the beat
     vec2 vq = dir * vec2(1.0, 0.82);
@@ -337,8 +407,8 @@ export const GLASS_FRAG = /* glsl */`
     vec3 irid = kp < 1.0 ? mix(vec3(1.0, 0.22, 0.78), vec3(0.62, 0.30, 1.0), kp)
               : kp < 2.0 ? mix(vec3(0.62, 0.30, 1.0), vec3(0.20, 0.88, 1.0), kp - 1.0)
                          : mix(vec3(0.20, 0.88, 1.0), vec3(1.0, 0.22, 0.78), kp - 2.0);
-    col += irid * sharpRim * (0.16 + uFever * 0.75 + uHyper * 0.95);
-    col += vec3(1.0, 0.76, 0.96) * sharpRim * uHyper * (0.35 + 0.45 * glow);
+    col += irid * sharpRim * (0.14 + uFever * 0.36 + uHyper * 0.42);
+    col += vec3(1.0, 0.78, 0.96) * sharpRim * uHyper * (0.16 + 0.22 * glow);
 
     // Subtle top-left curved glass specular reflection + tiny lower-right caustic gleam
     vec2 specP = q - vec2(-0.32, -0.44);

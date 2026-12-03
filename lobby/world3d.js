@@ -12,16 +12,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const WORLD_STOPS_X = [-16.5, 0.0, 16.5, 33.0];
+export const WORLD_STOPS_X = [-33.0, -16.5, 0.0, 16.5, 33.0, 49.5, 66.0];
 
 const URLS = {
-  sydney:      new URL('../assets/scenes/env_sydney.jpg', import.meta.url).href,
-  plaza:       new URL('../assets/scenes/env_plaza.jpg', import.meta.url).href,
-  bangkok:     new URL('../assets/scenes/env_bangkok.jpg', import.meta.url).href,
-  gangnam:     new URL('../assets/scenes/env_gangnam.jpg', import.meta.url).href,
-  straykidsFg: new URL('../assets/scenes/straykids_fg.png', import.meta.url).href,
-  lisaFg:      new URL('../assets/scenes/lisa_fg.png', import.meta.url).href,
-  jennieFg:    new URL('../assets/scenes/jennie_fg.png', import.meta.url).href,
+  melbourne:    new URL('../assets/scenes/env_melbourne.jpg', import.meta.url).href,
+  sydney:       new URL('../assets/scenes/env_sydney.jpg', import.meta.url).href,
+  plaza:        new URL('../assets/scenes/env_plaza.jpg', import.meta.url).href,
+  bangkok:      new URL('../assets/scenes/env_bangkok.jpg', import.meta.url).href,
+  gangnam:      new URL('../assets/scenes/env_gangnam.jpg', import.meta.url).href,
+  dystopia1:    new URL('../assets/scenes/env_dystopia_1.jpg', import.meta.url).href,
+  dystopia2:    new URL('../assets/scenes/env_dystopia_2.jpg', import.meta.url).href,
+  kylieFg:      new URL('../assets/scenes/kylie_fg.png', import.meta.url).href,
+  straykidsFg:  new URL('../assets/scenes/straykids_fg.png', import.meta.url).href,
+  lisaFg:       new URL('../assets/scenes/lisa_fg.png', import.meta.url).href,
+  jennieFg:     new URL('../assets/scenes/jennie_fg.png', import.meta.url).href,
+  claudiaHolo:  new URL('../assets/scenes/claudia_holo_fg.png', import.meta.url).href,
+  claudiaRed:   new URL('../assets/scenes/claudia_red_fg.png', import.meta.url).href,
 };
 
 function safeMerge(geos) {
@@ -209,12 +215,12 @@ function buildSculpturalKTapLogo() {
   return { anchor, logoGroup: group, logoMat, ring1, ring2 };
 }
 
-function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
-  // ONE continuous 86-unit-wide panoramic wall at Z = -10.5 blending all 4 wide 16:9 photoreal
-  // night cityscapes seamlessly along ONE shared horizon line — zero vertical cuts, zero seams!
-  const wallW = 86.0;
+function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2) {
+  // ONE continuous 142-unit-wide panoramic wall at Z = -10.5 blending all 7 wide 16:9 photoreal
+  // night cityscapes (Melbourne -> Sydney -> K-TAP -> Bangkok -> Gangnam -> Dystopia 01 -> Dystopia 02)!
+  const wallW = 142.0;
   const wallH = 14.8;
-  const geo = new THREE.PlaneGeometry(wallW, wallH, 120, 24);
+  const geo = new THREE.PlaneGeometry(wallW, wallH, 200, 24);
   // Subtle concave world wrap-around & gentle foreground ground slope at bottom
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -228,11 +234,14 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      tSydney:  { value: tSydney },
-      tPlaza:   { value: tPlaza },
-      tBangkok: { value: tBangkok },
-      tGangnam: { value: tGangnam },
-      uTime:    { value: 0 },
+      tMelbourne: { value: tMelbourne },
+      tSydney:    { value: tSydney },
+      tPlaza:     { value: tPlaza },
+      tBangkok:   { value: tBangkok },
+      tGangnam:   { value: tGangnam },
+      tDystopia1: { value: tDystopia1 },
+      tDystopia2: { value: tDystopia2 },
+      uTime:      { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -246,10 +255,13 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
     `,
     fragmentShader: `
       precision highp float;
+      uniform sampler2D tMelbourne;
       uniform sampler2D tSydney;
       uniform sampler2D tPlaza;
       uniform sampler2D tBangkok;
       uniform sampler2D tGangnam;
+      uniform sampler2D tDystopia1;
+      uniform sampler2D tDystopia2;
       uniform float uTime;
       varying vec2 vUv;
       varying float vWorldX;
@@ -259,7 +271,8 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
       vec3 samplePlate(sampler2D tex, float centerX, float uBias, float vShift, vec2 uv) {
         float plateW = 26.52;
         float u = clamp((vWorldX - centerX) / plateW + 0.5 + uBias, 0.002, 0.998);
-        float v = clamp(uv.y - vShift, 0.002, 0.998);
+        // Scale vertically when shifting horizon so bottom wet stones NEVER clamp-stretch!
+        float v = clamp(uv.y * (1.0 - vShift), 0.002, 0.998);
         return texture2D(tex, vec2(u, v)).rgb;
       }
 
@@ -274,15 +287,21 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
           uv.y = clamp(uv.y + (r1 * 0.65 + r2 * 0.35) * puddle * 0.0009, 0.002, 0.998);
         }
 
-        // Seamless organic crossfade between the 4 continuous districts along ONE world X axis.
-        // Thermal optimization: branch on blend weights so each pixel ONLY samples the 1 visible city
-        // texture (or 2 during narrow transitions) instead of all 4 -> 75% less GPU texture bandwidth, 100% identical pixels!
-        float wS = smoothstep(-5.5, -11.0, vWorldX);
-        float wB = smoothstep(5.5, 11.0, vWorldX);
-        float wG = smoothstep(22.0, 27.5, vWorldX);
+        // Seamless organic crossfade across all 7 continuous districts along ONE world X axis!
+        // Single/dual-plate branching keeps mobile GPU texture bandwidth minimal.
+        float wM  = smoothstep(-22.0, -27.5, vWorldX);
+        float wS  = smoothstep( -5.5, -11.0, vWorldX);
+        float wB  = smoothstep(  5.5,  11.0, vWorldX);
+        float wG  = smoothstep( 22.0,  27.5, vWorldX);
+        float wD1 = smoothstep( 38.5,  44.0, vWorldX);
+        float wD2 = smoothstep( 55.0,  60.5, vWorldX);
 
         vec3 col;
-        if (wS > 0.999) {
+        if (wM > 0.999) {
+          col = samplePlate(tMelbourne, -33.0, -0.02, 0.13, uv);
+        } else if (wM > 0.001) {
+          col = mix(samplePlate(tSydney, -16.5, -0.06, 0.13, uv), samplePlate(tMelbourne, -33.0, -0.02, 0.13, uv), wM);
+        } else if (wS > 0.999) {
           col = samplePlate(tSydney, -16.5, -0.06, 0.13, uv);
         } else if (wS > 0.001) {
           col = mix(samplePlate(tPlaza, 0.0, 0.00, 0.00, uv), samplePlate(tSydney, -16.5, -0.06, 0.13, uv), wS);
@@ -294,14 +313,25 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
           col = samplePlate(tBangkok, 16.5, 0.03, 0.00, uv);
         } else if (wG < 0.999) {
           col = mix(samplePlate(tBangkok, 16.5, 0.03, 0.00, uv), samplePlate(tGangnam, 33.0, 0.08, 0.00, uv), wG);
-        } else {
+        } else if (wD1 < 0.001) {
           col = samplePlate(tGangnam, 33.0, 0.08, 0.00, uv);
+        } else if (wD1 < 0.999) {
+          col = mix(samplePlate(tGangnam, 33.0, 0.08, 0.00, uv), samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv), wD1);
+        } else if (wD2 < 0.001) {
+          col = samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv);
+        } else if (wD2 < 0.999) {
+          col = mix(samplePlate(tDystopia1, 49.5, 0.00, 0.00, uv), samplePlate(tDystopia2, 66.0, 0.00, 0.00, uv), wD2);
+        } else {
+          col = samplePlate(tDystopia2, 66.0, 0.00, 0.00, uv);
         }
 
-        float seam0 = exp(-pow((vWorldX + 8.25) / 2.2, 2.0));
-        float seam1 = exp(-pow((vWorldX - 8.25) / 2.2, 2.0));
+        float seamM = exp(-pow((vWorldX + 24.75) / 2.2, 2.0));
+        float seam0 = exp(-pow((vWorldX +  8.25) / 2.2, 2.0));
+        float seam1 = exp(-pow((vWorldX -  8.25) / 2.2, 2.0));
         float seam2 = exp(-pow((vWorldX - 24.75) / 2.2, 2.0));
-        col *= 1.0 - (seam0 + seam1 + seam2) * 0.34 * smoothstep(0.18, 0.55, uv.y);
+        float seam3 = exp(-pow((vWorldX - 41.25) / 2.2, 2.0));
+        float seam4 = exp(-pow((vWorldX - 57.75) / 2.2, 2.0));
+        col *= 1.0 - (seamM + seam0 + seam1 + seam2 + seam3 + seam4) * 0.34 * smoothstep(0.18, 0.55, uv.y);
 
         // Crisp photographic contrast through ACESFilmicToneMapping
         col = pow(max(col, vec3(0.0)), vec3(1.06)) * 1.12;
@@ -325,7 +355,7 @@ function buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam) {
   });
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(8.25, 0.22, -10.5);
+  mesh.position.set(16.5, 0.22, -10.5);
   return { mesh, mat };
 }
 
@@ -524,9 +554,9 @@ function build3DStreetlamps() {
 }
 
 function buildWorldAtmosphere() {
-  // 230 floating 3D bokeh orbs & diamond stardust spanning the ENTIRE 4-stop 3D boulevard volume
-  // (X = -25 .. +42, Z = -5.5 .. +3.2) so real 3D particles drift across the camera lens on every swipe!
-  const count = 230;
+  // 340 floating 3D bokeh orbs & diamond stardust spanning the ENTIRE 7-stop 3D boulevard volume
+  // (X = -42 .. +78, Z = -5.5 .. +3.2) so real 3D particles drift across the camera lens on every swipe!
+  const count = 340;
   const pos = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
@@ -534,22 +564,28 @@ function buildWorldAtmosphere() {
   const c = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
-    const x = -25.0 + Math.random() * 67.0;
+    const x = -42.0 + Math.random() * 120.0;
     const y = -2.2 + Math.random() * 6.4;
     const z = -5.5 + Math.random() * 8.6;
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
     sizes[i] = 4.5 + Math.random() * 12.5;
     phases[i] = Math.random() * 12.0;
 
-    // Color-keyed smoothly to the district along the boulevard!
-    if (x < -8.25) {
+    // Color-keyed smoothly to each district along the 7-stop boulevard!
+    if (x < -24.75) {
+      c.setHex(i % 4 === 0 ? 0xffe4ea : i % 3 === 0 ? 0xff1e42 : i % 3 === 1 ? 0xff5ca8 : 0xffc864);
+    } else if (x < -8.25) {
       c.setHex(i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xff3355 : i % 3 === 1 ? 0x38b6ff : 0xff4fd8);
     } else if (x < 8.5) {
       c.setHex(i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xff4fd8 : i % 3 === 1 ? 0xa65bff : 0x38e6ff);
     } else if (x < 24.5) {
       c.setHex(i % 4 === 0 ? 0xfff0c8 : i % 3 === 0 ? 0xffb547 : i % 3 === 1 ? 0xff4fd8 : 0x38e6ff);
-    } else {
+    } else if (x < 41.25) {
       c.setHex(i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xff4fd8 : i % 3 === 1 ? 0x38e6ff : 0xa65bff);
+    } else if (x < 57.75) {
+      c.setHex(i % 4 === 0 ? 0xe8fbff : i % 3 === 0 ? 0x38e6ff : i % 3 === 1 ? 0xff2b6b : 0xb2c8ff);
+    } else {
+      c.setHex(i % 4 === 0 ? 0xffe4e8 : i % 3 === 0 ? 0xff2b55 : i % 3 === 1 ? 0xff627a : 0x9ab8ff);
     }
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
@@ -610,49 +646,72 @@ export async function buildContinuousWorld(onProgress) {
   };
 
   onProgress?.(0.18, 'BUILDING 3D BOULEVARD');
-  const [tSydney, tPlaza, tBangkok, tGangnam, tSkzFg, tLisaFg, tJennieFg] = await Promise.all([
+  const [tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tKylieFg, tSkzFg, tLisaFg, tJennieFg, tClaudiaHolo, tClaudiaRed] = await Promise.all([
+    loadTex(URLS.melbourne),
     loadTex(URLS.sydney),
     loadTex(URLS.plaza),
     loadTex(URLS.bangkok),
     loadTex(URLS.gangnam),
+    loadTex(URLS.dystopia1),
+    loadTex(URLS.dystopia2),
+    loadTex(URLS.kylieFg),
     loadTex(URLS.straykidsFg),
     loadTex(URLS.lisaFg),
     loadTex(URLS.jennieFg),
+    loadTex(URLS.claudiaHolo),
+    loadTex(URLS.claudiaRed),
   ]);
   onProgress?.(0.82, 'LIGHTING 3D WORLD');
 
   const root = new THREE.Group();
   root.name = 'KTap_Continuous_3D_Boulevard';
 
-  // 1. Seamless 86-unit wide 4-city panoramic night boulevard wall at Z = -10.5
-  const pano = buildSeamlessPanoramaWall(tSydney, tPlaza, tBangkok, tGangnam);
+  // 1. Seamless 142-unit wide 7-district panoramic night boulevard wall at Z = -10.5
+  const pano = buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2);
   root.add(pano.mesh);
 
-  // 2. Stop 0 (X = -16.5, Z = -1.25): Foreground STRAY KIDS (all 8 members) on Sydney Circular Quay!
-  // Sized so all 8 members frame edge-to-edge while Vivid Sydney Opera House & Harbour Bridge soar clearly above!
+  // 2. Stop 0 (X = -33.0, Z = -0.8): Foreground standing KYLIE MINOGUE — exact height match to Lisa, Jennie & Claudia (3.39u)!
+  const kylie = buildForegroundArtist(tKylieFg, {
+    x: WORLD_STOPS_X[0], z: -0.8, rimColor: '#ff3b8d', scaleH: 3.75, bootYFrac: 0.022, yOff: -0.21,
+  });
+  root.add(kylie.group);
+
+  // 3. Stop 1 (X = -16.5, Z = -1.25): Foreground STRAY KIDS (all 8 members) on Sydney Circular Quay!
   const straykids = buildForegroundArtist(tSkzFg, {
-    x: WORLD_STOPS_X[0], z: -1.25, rimColor: '#38b6ff', scaleH: 4.18, bootYFrac: 0.075, yOff: -0.42,
+    x: WORLD_STOPS_X[1], z: -1.25, rimColor: '#38b6ff', scaleH: 4.18, bootYFrac: 0.075, yOff: -0.42,
   });
   root.add(straykids.group);
 
-  // 3. Stop 1 (X = 0.0, Z = -0.75): Sculptural 3D Beveled "K ✦ T A P" Neon Logo floating right over the boulevard!
+  // 4. Stop 2 (X = 0.0, Z = -0.75): Sculptural 3D Beveled "K ✦ T A P" Neon Logo floating right over the boulevard!
   const logo = buildSculpturalKTapLogo();
-  logo.anchor.position.set(WORLD_STOPS_X[1], 0, 0);
+  logo.anchor.position.set(WORLD_STOPS_X[2], 0, 0);
   root.add(logo.anchor);
 
-  // 4. Stop 2 (X = +16.5, Z = -0.8): Foreground Full-Realism LISA grounded cleanly on the Bangkok wet street!
+  // 5. Stop 3 (X = +16.5, Z = -0.8): Foreground Full-Realism LISA grounded cleanly on the Bangkok wet street!
   const lisa = buildForegroundArtist(tLisaFg, {
-    x: WORLD_STOPS_X[2], z: -0.8, rimColor: '#ffb547', scaleH: 5.95, bootYFrac: 0.175, yOff: -0.18,
+    x: WORLD_STOPS_X[3], z: -0.8, rimColor: '#ffb547', scaleH: 5.95, bootYFrac: 0.175, yOff: -0.18,
   });
   root.add(lisa.group);
 
-  // 5. Stop 3 (X = +33.0, Z = -0.8): Foreground Full-Realism JENNIE grounded cleanly on the Gangnam wet street!
+  // 6. Stop 4 (X = +33.0, Z = -0.8): Foreground Full-Realism JENNIE grounded cleanly on the Gangnam wet street!
   const jennie = buildForegroundArtist(tJennieFg, {
-    x: WORLD_STOPS_X[3], z: -0.8, rimColor: '#ff4fd8', scaleH: 5.95, bootYFrac: 0.185, yOff: -0.06,
+    x: WORLD_STOPS_X[4], z: -0.8, rimColor: '#ff4fd8', scaleH: 5.95, bootYFrac: 0.185, yOff: -0.06,
   });
   root.add(jennie.group);
 
-  // 6. Continuous 3D atmospheric bokeh & diamond stardust spanning X = -25 .. +42, Z = -5.5 .. +3.1
+  // 7. Stop 5 (X = +49.5, Z = -0.8): Foreground CLAUDIA (Holo Chrome) — exact visual body height match to Lisa & Jennie (3.39u)!
+  const claudia1 = buildForegroundArtist(tClaudiaHolo, {
+    x: WORLD_STOPS_X[5], z: -0.8, rimColor: '#38e6ff', scaleH: 3.52, bootYFrac: 0.015, yOff: -0.31,
+  });
+  root.add(claudia1.group);
+
+  // 8. Stop 6 (X = +66.0, Z = -0.8): Foreground CLAUDIA (Crimson Beret) — exact visual body height match to Lisa & Jennie (3.39u)!
+  const claudia2 = buildForegroundArtist(tClaudiaRed, {
+    x: WORLD_STOPS_X[6], z: -0.8, rimColor: '#ff2b55', scaleH: 3.49, bootYFrac: 0.011, yOff: -0.31,
+  });
+  root.add(claudia2.group);
+
+  // 9. Continuous 3D atmospheric bokeh & diamond stardust spanning X = -42 .. +78, Z = -5.5 .. +3.1
   const atmo = buildWorldAtmosphere();
   root.add(atmo.points);
 
@@ -676,7 +735,11 @@ export async function buildContinuousWorld(onProgress) {
       logo.ring2.rotation.z = -time * 0.22;
       logo.ring2.rotation.y = -0.22 + Math.cos(time * 0.45) * 0.22;
 
-      // Subtle living breathing + live animated puddle reflections under Stray Kids, Lisa & Jennie!
+      // Subtle living breathing + live animated puddle reflections under all foreground artists!
+      kylie.fgMat.uniforms.uTime.value = time;
+      kylie.reflMat.uniforms.uTime.value = time;
+      kylie.fgMesh.position.y = kylie.baseY + Math.sin(time * 1.50 + 0.2) * 0.014;
+
       straykids.fgMat.uniforms.uTime.value = time;
       straykids.reflMat.uniforms.uTime.value = time;
       straykids.fgMesh.position.y = straykids.baseY + Math.sin(time * 1.55 + 0.7) * 0.015;
@@ -688,6 +751,14 @@ export async function buildContinuousWorld(onProgress) {
       jennie.fgMat.uniforms.uTime.value = time;
       jennie.reflMat.uniforms.uTime.value = time;
       jennie.fgMesh.position.y = jennie.baseY + Math.sin(time * 1.65 + 1.4) * 0.018;
+
+      claudia1.fgMat.uniforms.uTime.value = time;
+      claudia1.reflMat.uniforms.uTime.value = time;
+      claudia1.fgMesh.position.y = claudia1.baseY + Math.sin(time * 1.60 + 2.1) * 0.018;
+
+      claudia2.fgMat.uniforms.uTime.value = time;
+      claudia2.reflMat.uniforms.uTime.value = time;
+      claudia2.fgMesh.position.y = claudia2.baseY + Math.sin(time * 1.60 + 2.8) * 0.018;
     },
   };
 }

@@ -81,6 +81,7 @@ export class SongMode {
       uRes: { value: new THREE.Vector2(size.x, size.y) }, uDpr: { value: r.getPixelRatio() }, uTime: { value: 0 },
       uZoom: { value: 1 }, uBeat: { value: 0 }, uCA: { value: 0 }, uFever: { value: 0 }, uHyper: { value: 0 }, uDim: { value: 0 }, uMiss: { value: 0 }, uShake: { value: 0 },
       uTopY: { value: 200 }, uPadY: { value: 700 }, uCx: { value: 200 }, uLaneW: { value: 95 }, uTopSpread: { value: 0.36 }, uHw: { value: 1 },
+      uLayoutMode: { value: 0 }, uScreenBounds: { value: new THREE.Vector2(54, 300) },
       uFlash: { value: [0, 0, 0, 0] }, uPress: { value: [0, 0, 0, 0] }, uLaneCol: { value: this.laneCol },
       uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) },
       uRipCol: { value: Array.from({ length: 8 }, () => new THREE.Vector3(1, 1, 1)) },
@@ -208,9 +209,21 @@ export class SongMode {
     const laneW = areaW / 4;
     const padR = Math.min(laneW * 0.475, 54);
     const padY = H - Math.max(s.bottom, 14) - padR - 22;
-    const topY = Math.max(H * 0.28, s.top + 128);
-    this.L = { W, H, cx: W / 2, laneW, padR, padY, topY, topSpread: 0.34 };
+    const isCinema = this.cfg?.bgLayout === 'cinema-reflect';
     const u = this.bgUniforms;
+    let topY = Math.max(H * 0.28, s.top + 128);
+    if (isCinema) {
+      const aspect = Math.max(1.2, u.uSrcAspect.value || (16 / 9));
+      const scrH = this.watchMode ? Math.min(H * 0.56, W / aspect) : Math.min(H * 0.34, W / aspect);
+      const scrTop = this.watchMode ? Math.max(s.top + 56, Math.round((H - scrH) * 0.42)) : Math.max(s.top + 48, 52);
+      const scrBot = Math.round(scrTop + scrH);
+      u.uLayoutMode.value = 1;
+      u.uScreenBounds.value.set(scrTop, scrBot);
+      topY = Math.max(scrBot, H * 0.28);
+    } else {
+      u.uLayoutMode.value = 0;
+    }
+    this.L = { W, H, cx: W / 2, laneW, padR, padY, topY, topSpread: 0.34 };
     u.uTopY.value = topY; u.uPadY.value = padY; u.uCx.value = W / 2; u.uLaneW.value = laneW; u.uTopSpread.value = 0.34;
     this._applyHudPositions();
   }
@@ -306,6 +319,7 @@ export class SongMode {
     };
 
     this._onDown = (e) => {
+      if (this.watchMode) return;
       if (!this.active || !this.ready || this.paused || this.finished) return;
       if (e.target.closest && e.target.closest('button, .lg-button, .lg-glass, label, input')) return;
       const lane = laneAt(e.clientX, e.clientY);
@@ -329,6 +343,7 @@ export class SongMode {
     };
 
     this._onMove = (e) => {
+      if (this.watchMode) return;
       const ptr = this.pointers.get(e.pointerId);
       if (!ptr) return;
       ptr.x = e.clientX;
@@ -353,11 +368,19 @@ export class SongMode {
     };
 
     this._onUp = (e) => {
+      if (this.watchMode) return;
       this._releasePointer(e.pointerId, e.clientX, e.clientY, e.type === 'pointercancel');
     };
 
     this._onKey = (e) => {
       if (!this.active || !this.ready || e.repeat) return;
+      if (this.watchMode) {
+        if (e.code === 'Space' || e.code === 'KeyP') { e.preventDefault(); this.paused ? this.resume() : this.pause(); return; }
+        if (e.code === 'Escape') { this.exit(); return; }
+        if (e.code === 'ArrowRight') { e.preventDefault(); this.seek(this.audio.time + 5); return; }
+        if (e.code === 'ArrowLeft') { e.preventDefault(); this.seek(this.audio.time - 5); return; }
+        return;
+      }
       if (e.code === 'Escape' || e.code === 'KeyP') { this.paused ? this.resume() : this.pause(); return; }
       const lane = LANE_KEYS.findIndex((k) => k.includes(e.code));
       if (lane >= 0 && !this.paused && !this.finished) {
@@ -370,6 +393,7 @@ export class SongMode {
     };
 
     this._onKeyUp = (e) => {
+      if (this.watchMode) return;
       const lane = LANE_KEYS.findIndex((k) => k.includes(e.code));
       if (lane >= 0) {
         const pid = -(lane + 1);
@@ -421,22 +445,28 @@ export class SongMode {
   }
 
   // ───────────────────────────────────────────── lifecycle
-  async prepare(station, { difficulty = 'normal', quick = false, onProgress } = {}) {
+  async prepare(station, { difficulty = 'normal', quick = false, watch = false, onProgress } = {}) {
     this.station = station;
     this.cfg = station.song;
     this.diff = DIFFICULTY[difficulty] || DIFFICULTY.normal;
     this.diffKey = difficulty;
     this.quick = quick;
+    this.watchMode = Boolean(watch);
+    this._pendingSeek = null;
+    this._scrubbing = false;
     this.end = quick ? this.cfg.quickEnd : this.cfg.end;
     onProgress?.(0.1);
     const [chart] = await Promise.all([
-      fetch(this.cfg.chart).then((r) => r.json()),
+      this.watchMode ? Promise.resolve({ beats: [], cues: [] }) : fetch(this.cfg.chart).then((r) => r.json()),
       this.audio.load(this.cfg.audio),
       this._loadBackground(),
     ]);
     onProgress?.(1);
     this.chart = chart;
     this.beats = chart.beats || [];
+    if (this.watchMode && this.video && Number.isFinite(this.video.duration) && this.video.duration > 10) {
+      this.end = Math.min(this.end, this.video.duration);
+    }
   }
 
   async _loadBackground() {
@@ -488,18 +518,24 @@ export class SongMode {
     this._resizeGL();
     this.onUiPatch({
       mode: 'song',
+      watchMode: this.watchMode,
       paused: false,
       finished: false,
       fever: false,
       hyper: false,
       results: null,
-      songMeta: { title: this.station.title, artist: `${this.station.artist} · ${this.diff.label}` },
+      songMeta: {
+        title: this.station.title,
+        artist: this.watchMode ? this.station.artist : `${this.station.artist} · ${this.diff.label}`,
+      },
+      watchDuration: this.end,
     });
     this.score = 0; this.shownScore = 0; this.combo = 0; this.maxCombo = 0; this.perfect = 0; this.good = 0; this.miss = 0;
     this.judged = 0; this.fever = 0; this.feverOn = false; this.hyper = 0; this.hyperOn = false; this.multIdx = 0;
     this.flash = [0, 0, 0, 0]; this.press = [0, 0, 0, 0]; this.pressVel = [0, 0, 0, 0]; this.glowLane = [0, 0, 0, 0];
     this.beatPulse = 0; this.caKick = 0; this.zoomKick = 0; this.missFlash = 0; this.shake = 0; this.dim = 0;
     this.beatIdx = 0;
+    this._pendingSeek = null;
     for (const r of this.ripples) r.set(0, 0, -99, 0);
     this.bgUniforms.uHasRip.value = 0;
     this.bgUniforms.uHyper.value = 0;
@@ -509,7 +545,7 @@ export class SongMode {
     this.partGeo.setDrawRange(0, 0);
     const offset = Math.max(0, parseFloat(this.params.get('t') || '0') || 0);
     this.offset = offset;
-    this.notes = this._buildNotes(offset);
+    this.notes = this.watchMode ? [] : this._buildNotes(offset);
     this.total = this.notes.length;
     this.noteHead = 0;
     while (this.beatIdx < this.beats.length && this.beats[this.beatIdx] < offset) this.beatIdx++;
@@ -518,8 +554,18 @@ export class SongMode {
     this._updateCombo();
     if (this.hud.progFill) this.hud.progFill.style.transform = 'scaleX(0)';
     this.hud.combo?.classList.remove('show');
-    this._pop(this.hud.count, '3', 'go');
-    this.lead = 2.2;
+    if (this.watchMode) {
+      if (this.hud.count) this.hud.count.textContent = '';
+      this.lead = 0.2;
+      this.glassGeo.instanceCount = 0;
+      this.holdGeo.setDrawRange(0, 0);
+      this.bgUniforms.uHw.value = 0;
+      this.bgUniforms.uZoom.value = 1;
+      this.bgUniforms.uCA.value = 0;
+    } else {
+      this._pop(this.hud.count, '3', 'go');
+      this.lead = 2.2;
+    }
     if (this.video) { try { this.video.pause(); this.video.currentTime = offset; } catch {} }
     this.active = true;
     await this.audio.play(this.cfg.audio, { delay: this.lead, offset });
@@ -534,11 +580,47 @@ export class SongMode {
     this.video?.pause();
     this.onUiPatch({ paused: true });
   }
-  resume() {
+  async resume() {
     if (!this.paused) return;
     this.paused = false;
     this.onUiPatch({ paused: false });
+    if (this._pendingSeek !== null && this._pendingSeek !== undefined) {
+      const target = this._pendingSeek;
+      this._pendingSeek = null;
+      if (this.video) {
+        try { this.video.currentTime = target; this.video.play().catch(() => {}); } catch {}
+      }
+      await this.audio.play(this.cfg.audio, { delay: 0, offset: target });
+      return;
+    }
     this.audio.resume();
+    if (this.video && this.video.paused && this.audio.time >= 0) {
+      this.video.play().catch(() => {});
+    }
+  }
+  setScrubbing(isScrubbing) {
+    this._scrubbing = Boolean(isScrubbing);
+  }
+  async seek(targetSec) {
+    if (!this.active || !this.watchMode) return;
+    const t = clamp(Number(targetSec) || 0, 0, Math.max(0.1, this.end - 0.15));
+    if (this.finished) {
+      this.finished = false;
+      this.onUiPatch({ finished: false });
+    }
+    if (this.video) {
+      try { this.video.currentTime = t; } catch {}
+    }
+    if (this.paused) {
+      this.audio.pausedAt = t;
+      this._pendingSeek = t;
+      return;
+    }
+    this._pendingSeek = null;
+    await this.audio.play(this.cfg.audio, { delay: 0, offset: t });
+    if (this.video) {
+      try { this.video.currentTime = t; if (this.video.paused) this.video.play().catch(() => {}); } catch {}
+    }
   }
   async restart() {
     if (this._restarting) return;
@@ -561,8 +643,10 @@ export class SongMode {
     this.audio.stop();
     this.video?.pause();
     this.active = false;
+    this.watchMode = false;
+    this._pendingSeek = null;
     this._detach();
-    this.onUiPatch({ paused: false, finished: false, fever: false, hyper: false });
+    this.onUiPatch({ watchMode: false, paused: false, finished: false, fever: false, hyper: false });
     this.onExit?.();
   }
 
@@ -1343,9 +1427,9 @@ export class SongMode {
     this.hyper += ((this.hyperOn ? 1 : 0) - this.hyper) * k;
     this.dim += (((this.paused || this.finished) ? 1 : 0) - this.dim) * k;
     const prog = clamp((t - (this.offset || 0)) / (this.end - (this.offset || 0)), 0, 1);
-    u.uBeat.value = this.beatPulse; u.uCA.value = this.caKick + this.fever * 0.15 + this.hyper * 0.28; u.uFever.value = this.fever; u.uHyper.value = this.hyper;
-    u.uZoom.value = 1.02 + prog * 0.05 + 0.03 * Math.sin(this.time * 0.11) * 0.3 + this.zoomKick * 0.025 + this.beatPulse * (0.006 + this.hyper * 0.012);
-    this.copyMat.uniforms.uBloom.value = 0.44 + this.hyper * 0.20;
+    u.uBeat.value = this.beatPulse; u.uCA.value = this.caKick + this.fever * 0.04 + this.hyper * 0.06; u.uFever.value = this.fever; u.uHyper.value = this.hyper;
+    u.uZoom.value = 1.02 + prog * 0.05 + 0.03 * Math.sin(this.time * 0.11) * 0.3 + this.zoomKick * 0.025 + this.beatPulse * (0.006 + this.hyper * 0.006);
+    this.copyMat.uniforms.uBloom.value = 0.44 + this.hyper * 0.05;
     u.uMiss.value = this.missFlash; u.uShake.value = this.shake; u.uDim.value = this.dim;
     u.uHw.value = 1 - this.dim * 0.7;
 

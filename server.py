@@ -15,9 +15,12 @@ from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent
 ALLOWED_CHARTS = {
+    "kylie_padam_chart.json",
     "straykids_this_and_that_chart.json",
     "diva_chart.json",
     "like_jennie_chart.json",
+    "claudia_outsourced_chart.json",
+    "claudia_disturbance_chart.json",
 }
 
 mimetypes.add_type("model/gltf-binary", ".glb")
