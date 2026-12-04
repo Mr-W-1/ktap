@@ -22,6 +22,10 @@ ALLOWED_CHARTS = {
     "claudia_outsourced_chart.json",
     "claudia_disturbance_chart.json",
     "katseye_hootie_chart.json",
+    "babymonster_sugar_chart.json",
+    "blackpink_jump_chart.json",
+    "britney_hold_it_chart.json",
+    "taylor_ready_chart.json",
 }
 
 mimetypes.add_type("model/gltf-binary", ".glb")

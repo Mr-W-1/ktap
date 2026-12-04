@@ -54,6 +54,11 @@ let mode = 'lobby';
 let difficulty = 'normal';
 let starting = false;
 
+const SHORT_MODE_KEY = 'ktap_short_mode_v1';
+let shortMode = (() => {
+  try { return localStorage.getItem(SHORT_MODE_KEY) === '1'; } catch { return false; }
+})();
+
 const AUDIO_OFFSET_KEY = 'ktap_audio_offset_ms_v1';
 let audioOffsetMs = (() => {
   try { return audio.setUserOffsetMs(parseInt(localStorage.getItem(AUDIO_OFFSET_KEY) || '0', 10) || 0); } catch { return 0; }
@@ -145,7 +150,8 @@ function syncLobbyUI() {
     stopCount: lobby.stops.length,
     station: st,
     difficulty,
-    bestScore: st && !st.comingSoon ? getBestScore(st.id, difficulty) : null,
+    shortMode,
+    bestScore: st && !st.comingSoon ? getBestScore(st.id, shortMode ? `${difficulty}_short` : difficulty) : null,
     lobbyMuted: lobbySound.muted,
   });
 }
@@ -174,7 +180,7 @@ async function launchSong(station, { watch = false } = {}) {
   ui?.patch({ loading: true, loadingAction: watch ? 'watch' : 'play' });
   try {
     const quick = new URLSearchParams(location.search).has('quick');
-    await songMode.prepare(station, { difficulty, quick, watch });
+    await songMode.prepare(station, { difficulty, quick, shortMode, watch });
     mode = 'song';
     lobbySound.setActive(false);
     await songMode.start();
@@ -206,7 +212,7 @@ function maybeShowA2HS(delayMs = 550) {
 
 async function autoSubmitResults(results) {
   const name = getPlayerName();
-  if (!name || !results || !isLeaderboardConfigured() || results.score <= 0) return;
+  if (!name || !results || results.shortMode || !isLeaderboardConfigured() || results.score <= 0) return;
   ui?.patch({ submitState: { status: 'submitting', error: null } });
   const out = await submitLeaderboardScore({
     stationId: results.stationId,
@@ -244,9 +250,10 @@ ui = mountKTapUI(
     mode: 'lobby',
     stopId: 'home',
     stopIdx: 2,
-    stopCount: 8,
+    stopCount: 12,
     station: null,
     difficulty: 'normal',
+    shortMode,
     bestScore: null,
     lobbyMuted: false,
     a2hs: { open: false, ios: isIOS, canInstall: false },
@@ -285,6 +292,14 @@ ui = mountKTapUI(
       syncLobbyUI();
       const lb = ui.get().leaderboard;
       if (lb?.open && lb.stationId) refreshLeaderboard(lb.stationId, d);
+    },
+    toggleShortMode() {
+      wakeLobbyAudio();
+      haptics.ui();
+      shortMode = !shortMode;
+      audio.blip(shortMode ? 1160 : 880, 0.045, 0.04);
+      try { localStorage.setItem(SHORT_MODE_KEY, shortMode ? '1' : '0'); } catch {}
+      syncLobbyUI();
     },
     openLeaderboard(stationId, diffKey) {
       wakeLobbyAudio();

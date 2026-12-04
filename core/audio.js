@@ -62,6 +62,8 @@ export class KAudio {
     this.useFallback = ctx.state !== 'running';
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    this.gain.gain.cancelScheduledValues(ctx.currentTime);
+    this.gain.gain.setValueAtTime(1.0, ctx.currentTime);
     src.connect(this.gain);
     const when = ctx.currentTime + delay;
     src.start(when, Math.max(0, offset));
@@ -97,8 +99,20 @@ export class KAudio {
     }
   }
 
+  fadeOut(durSec = 2.2) {
+    if (!this.ctx || !this.gain || this.useFallback) return;
+    const now = this.ctx.currentTime;
+    this.gain.gain.cancelScheduledValues(now);
+    this.gain.gain.setValueAtTime(Math.max(0.0001, this.gain.gain.value), now);
+    this.gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.15, durSec));
+  }
+
   stop() {
     if (this.src) { try { this.src.stop(); } catch {} this.src.disconnect(); this.src = null; }
+    if (this.ctx && this.gain) {
+      this.gain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+    }
     this.pausedAt = -999; // Never expose stale previous-song elapsed time while restarting!
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }

@@ -445,16 +445,20 @@ export class SongMode {
   }
 
   // ───────────────────────────────────────────── lifecycle
-  async prepare(station, { difficulty = 'normal', quick = false, watch = false, onProgress } = {}) {
+  async prepare(station, { difficulty = 'normal', quick = false, shortMode = false, watch = false, onProgress } = {}) {
     this.station = station;
     this.cfg = station.song;
     this.diff = DIFFICULTY[difficulty] || DIFFICULTY.normal;
     this.diffKey = difficulty;
     this.quick = quick;
     this.watchMode = Boolean(watch);
+    this.shortMode = Boolean(shortMode) && !this.watchMode && !quick;
+    this._fadedOut = false;
     this._pendingSeek = null;
     this._scrubbing = false;
-    this.end = quick ? this.cfg.quickEnd : this.cfg.end;
+    this.end = quick
+      ? this.cfg.quickEnd
+      : (this.shortMode ? (this.cfg.shortEnd || Math.min(72, Math.round(this.cfg.end * 0.42))) : this.cfg.end);
     onProgress?.(0.1);
     const [chart] = await Promise.all([
       this.watchMode ? Promise.resolve({ beats: [], cues: [] }) : fetch(this.cfg.chart).then((r) => r.json()),
@@ -609,6 +613,7 @@ export class SongMode {
     this.ready = false;
     this.finished = false;
     this.paused = false;
+    this._fadedOut = false;
     this.held = [0, 0, 0, 0];
     this.pointers.clear();
     this.boundHoldByPointer.clear();
@@ -625,7 +630,7 @@ export class SongMode {
       results: null,
       songMeta: {
         title: this.station.title,
-        artist: this.watchMode ? this.station.artist : `${this.station.artist} · ${this.diff.label}`,
+        artist: this.watchMode ? this.station.artist : `${this.station.artist} · ${this.diff.label}${this.shortMode ? ' · SHORT' : ''}`,
       },
       watchDuration: this.end,
     });
@@ -787,9 +792,14 @@ export class SongMode {
     const sourceCues = Array.isArray(diffCues) && diffCues.length ? diffCues : (this.chart.cues || []);
     const hasAuthoredDiff = Boolean(Array.isArray(diffCues) && diffCues.length);
 
+    const noteCutoff = this.shortMode ? this.end - 1.8 : this.end - 0.6;
     const raw = sourceCues
-      .filter((c) => c.time < this.end - 0.6 && c.time > offset + 0.5)
-      .map((c) => makeNote(c.lane, c.time, c.dur || 0, c));
+      .filter((c) => c.time < noteCutoff && c.time > offset + 0.5)
+      .map((c) => {
+        const maxDur = Math.max(0, (this.end - 0.8) - c.time);
+        const clampedDur = c.dur ? Math.min(c.dur, maxDur) : 0;
+        return makeNote(c.lane, c.time, clampedDur, c);
+      });
 
     const hasExplicitHolds = raw.some((n) => n.dur > 0);
     if (!hasExplicitHolds) {
@@ -1553,6 +1563,10 @@ export class SongMode {
           }
         }
       }
+      if (this.shortMode && !this._fadedOut && t >= this.end - 2.2) {
+        this._fadedOut = true;
+        this.audio.fadeOut(2.2);
+      }
       if (t > this.end) this._finish();
     }
 
@@ -1760,11 +1774,16 @@ export class SongMode {
       this.onUiPatch({ finished: true, paused: false, results: null });
       return;
     }
+    if (this.shortMode || this.quick) {
+      this.video?.pause();
+      this.audio.stop();
+    }
     const total = Math.max(1, this.judged);
     const acc = ((this.perfect + this.good * 0.6) / total) * 100;
     const grade = acc >= 97 ? 'S+' : acc >= 93 ? 'S' : acc >= 85 ? 'A' : acc >= 75 ? 'B' : acc >= 60 ? 'C' : 'D';
     this.hud.combo?.classList.remove('show');
-    const saved = recordScore(this.station.id, this.diffKey, {
+    const scoreDiffKey = this.shortMode ? `${this.diffKey}_short` : this.diffKey;
+    const saved = recordScore(this.station.id, scoreDiffKey, {
       score: this.score,
       acc,
       grade,
@@ -1774,7 +1793,8 @@ export class SongMode {
     const results = {
       stationId: this.station.id,
       diffKey: this.diffKey,
-      diffLabel: this.diff.label,
+      diffLabel: `${this.diff.label}${this.shortMode ? ' · SHORT' : ''}`,
+      shortMode: this.shortMode,
       score: this.score, perfect: this.perfect, good: this.good, miss: this.miss, maxCombo: this.maxCombo, grade,
       acc: +acc.toFixed(1),
       fullCombo: this.miss === 0,
