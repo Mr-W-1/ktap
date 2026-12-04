@@ -135,6 +135,19 @@ body {
   display: flex; flex-direction: column; text-align: right;
   touch-action: pan-y;
 }
+.stage-lb-wrap {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 44px);
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 18;
+  pointer-events: auto;
+}
+.stage-lb-card {
+  width: 178px; gap: 5px;
+}
+.stage-lb-scroll {
+  max-height: 112px; gap: 6px; padding: 1px 0 24px;
+}
 .home-lb-head-btn {
   display: flex; justify-content: flex-end; align-items: center;
   padding: 0; border: 0; background: transparent; cursor: pointer;

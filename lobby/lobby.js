@@ -33,6 +33,7 @@ export class KTapLobby {
       { id: 'blackpink',   kind: 'artist', station: byId('blackpink'),   x: WORLD_STOPS_X[9],  bloom: { strength: 0.30, radius: 0.44, threshold: 0.95 }, exposure: 1.00 },
       { id: 'britney',     kind: 'artist', station: byId('britney'),     x: WORLD_STOPS_X[10], bloom: { strength: 0.28, radius: 0.44, threshold: 0.96 }, exposure: 1.00 },
       { id: 'taylor',      kind: 'artist', station: byId('taylor'),      x: WORLD_STOPS_X[11], bloom: { strength: 0.28, radius: 0.44, threshold: 0.96 }, exposure: 1.00 },
+      { id: 'claudia3',    kind: 'artist', station: byId('claudia3'),    x: WORLD_STOPS_X[12], bloom: { strength: 0.30, radius: 0.44, threshold: 0.95 }, exposure: 1.00 },
     ];
 
     this.targetIdx = 2; // Default to K ✦ T A P Plaza (index 2, X = 0.0)

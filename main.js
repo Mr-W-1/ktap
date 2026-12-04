@@ -74,6 +74,25 @@ async function refreshHomeBoard(force = false) {
   });
 }
 
+let stageBoardReqSeq = 0;
+async function refreshStageBoard(stationId, force = false) {
+  if (!stationId) return;
+  const seq = ++stageBoardReqSeq;
+  const cur = ui?.get().stageBoard;
+  if (!cur || cur.stationId !== stationId) {
+    ui?.patch({ stageBoard: { stationId, loading: true, rows: [] } });
+  }
+  const data = await fetchLeaderboard(stationId, 'all', { force, limit: 15 });
+  if (seq !== stageBoardReqSeq) return;
+  ui?.patch({
+    stageBoard: {
+      stationId,
+      loading: false,
+      rows: data.rows || [],
+    },
+  });
+}
+
 async function refreshLeaderboard(stationId, diffKey, force = false) {
   const stId = stationId || 'all';
   const dk = diffKey || (stId === 'all' ? 'all' : difficulty);
@@ -154,6 +173,7 @@ function syncLobbyUI() {
     bestScore: st && !st.comingSoon ? getBestScore(st.id, shortMode ? `${difficulty}_short` : difficulty) : null,
     lobbyMuted: lobbySound.muted,
   });
+  if (st && !st.comingSoon) refreshStageBoard(st.id);
 }
 
 function wakeLobbyAudio() {
@@ -227,6 +247,7 @@ async function autoSubmitResults(results) {
   if (out.ok) {
     ui?.patch({ submitState: { status: 'submitted', error: null } });
     refreshHomeBoard(true);
+    if (results.stationId) refreshStageBoard(results.stationId, true);
   } else {
     ui?.patch({ submitState: { status: 'error', error: out.error || null } });
   }
@@ -241,6 +262,8 @@ songMode.onExit = () => {
   lobbySound.setActive(true);
   syncLobbyUI();
   refreshHomeBoard(true);
+  const st = lobby.currentStop?.station;
+  if (st && !st.comingSoon) refreshStageBoard(st.id, true);
 };
 
 // Mount Genuine Glisse@1.0.1 React UI directly over <canvas id="gl" data-glisse-backdrop>
@@ -250,7 +273,7 @@ ui = mountKTapUI(
     mode: 'lobby',
     stopId: 'home',
     stopIdx: 2,
-    stopCount: 12,
+    stopCount: 13,
     station: null,
     difficulty: 'normal',
     shortMode,
@@ -263,6 +286,7 @@ ui = mountKTapUI(
     sbConfigured: isLeaderboardConfigured(),
     submitState: { status: 'idle', error: null },
     homeBoard: { loading: true, rows: [] },
+    stageBoard: { stationId: null, loading: false, rows: [] },
     leaderboard: { open: false, stationId: 'all', diffKey: 'all', loading: false, configured: isLeaderboardConfigured(), tableMissing: false, rows: [], localBest: null, error: null },
     loading: false,
     loadingAction: null,

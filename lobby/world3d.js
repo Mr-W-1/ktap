@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const WORLD_STOPS_X = [-33.0, -16.5, 0.0, 16.5, 33.0, 49.5, 66.0, 82.5, 99.0, 115.5, 132.0, 148.5];
+export const WORLD_STOPS_X = [-33.0, -16.5, 0.0, 16.5, 33.0, 49.5, 66.0, 82.5, 99.0, 115.5, 132.0, 148.5, 165.0];
 
 const URLS = {
   melbourne:     new URL('../assets/scenes/env_melbourne.jpg', import.meta.url).href,
@@ -27,6 +27,7 @@ const URLS = {
   seoulBp:       new URL('../assets/scenes/env_seoul_bp.jpg', import.meta.url).href,
   vegas:         new URL('../assets/scenes/env_vegas.jpg', import.meta.url).href,
   sofi:          new URL('../assets/scenes/env_sofi.jpg', import.meta.url).href,
+  dystopia3:     new URL('../assets/scenes/env_dystopia_3.jpg', import.meta.url).href,
   kylieFg:       new URL('../assets/scenes/kylie_fg.png', import.meta.url).href,
   straykidsFg:   new URL('../assets/scenes/straykids_fg.png', import.meta.url).href,
   lisaFg:        new URL('../assets/scenes/lisa_fg.png', import.meta.url).href,
@@ -38,6 +39,7 @@ const URLS = {
   blackpinkFg:   new URL('../assets/scenes/blackpink_fg.png', import.meta.url).href,
   britneyFg:     new URL('../assets/scenes/britney_fg.png', import.meta.url).href,
   taylorFg:      new URL('../assets/scenes/taylor_fg.png', import.meta.url).href,
+  claudiaAi:     new URL('../assets/scenes/claudia_ai_fg.png', import.meta.url).href,
 };
 
 function safeMerge(geos) {
@@ -225,9 +227,9 @@ function buildSculpturalKTapLogo() {
   return { anchor, logoGroup: group, logoMat, ring1, ring2 };
 }
 
-function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica, tSeoulBm, tSeoulBp, tVegas, tSofi) {
-  // Infinite 360° Seamless Panoramic Wall: travels with camera X while wrapping world X modulo 198.0 (12 stops × 16.5),
-  // so swiping left past Kylie (Melbourne) morphs seamlessly into Taylor (SoFi Stadium) and vice versa!
+function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica, tSeoulBm, tSeoulBp, tVegas, tSofi, tDystopia3) {
+  // Infinite 360° Seamless Panoramic Wall: travels with camera X while wrapping world X modulo 214.5 (13 stops × 16.5),
+  // so swiping left past Kylie (Melbourne) morphs seamlessly into Claudia Sector 03 (AI Core) and vice versa!
   const wallW = 48.0;
   const wallH = 14.8;
   const geo = new THREE.PlaneGeometry(wallW, wallH, 72, 24);
@@ -256,6 +258,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
       tSeoulBp:   { value: tSeoulBp },
       tVegas:     { value: tVegas },
       tSofi:      { value: tSofi },
+      tDystopia3: { value: tDystopia3 },
       uTime:      { value: 0 },
     },
     vertexShader: `
@@ -282,6 +285,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
       uniform sampler2D tSeoulBp;
       uniform sampler2D tVegas;
       uniform sampler2D tSofi;
+      uniform sampler2D tDystopia3;
       uniform float uTime;
       varying vec2 vUv;
       varying float vWorldX;
@@ -297,8 +301,8 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
 
       void main() {
         vec2 uv = vUv;
-        // Wrap world X seamlessly into one 12-stop 198.0-unit ring: [-41.25, +156.75)
-        float wx = mod(vWorldX + 41.25, 198.0) - 41.25;
+        // Wrap world X seamlessly into one 13-stop 214.5-unit ring: [-41.25, +173.25)
+        float wx = mod(vWorldX + 41.25, 214.5) - 41.25;
 
         // Animated rain-slicked puddle micro-ripples across the entire wet street bottom (v < 0.36)!
         float puddle = smoothstep(0.37, 0.24, uv.y);
@@ -308,7 +312,7 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
           uv.y = clamp(uv.y + (r1 * 0.65 + r2 * 0.35) * puddle * 0.0009, 0.002, 0.998);
         }
 
-        // Seamless organic crossfade across all 12 districts + 360° wrap between Melbourne (-33) & SoFi (+148.5)!
+        // Seamless organic crossfade across all 13 districts + 360° wrap between Melbourne (-33) & Dystopia3 (+165.0)!
         float wWrapL = smoothstep(-38.5, -44.0, wx);
         float wM     = smoothstep(-22.0, -27.5, wx);
         float wS     = smoothstep( -5.5, -11.0, wx);
@@ -321,11 +325,12 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
         float wBP    = smoothstep(104.5, 110.0, wx);
         float wV     = smoothstep(121.0, 126.5, wx);
         float wSF    = smoothstep(137.5, 143.0, wx);
-        float wWrapR = smoothstep(154.0, 159.5, wx);
+        float wD3    = smoothstep(154.0, 159.5, wx);
+        float wWrapR = smoothstep(170.5, 176.0, wx);
 
         vec3 col;
         if (wWrapL > 0.001) {
-          col = mix(samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), samplePlate(tSofi, wx, -49.5, 0.00, 0.13, uv), wWrapL);
+          col = mix(samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv), samplePlate(tDystopia3, wx, -49.5, 0.00, 0.00, uv), wWrapL);
         } else if (wM > 0.999) {
           col = samplePlate(tMelbourne, wx, -33.0, -0.02, 0.13, uv);
         } else if (wM > 0.001) {
@@ -370,13 +375,17 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
           col = samplePlate(tVegas, wx, 132.0, 0.00, 0.13, uv);
         } else if (wSF < 0.999) {
           col = mix(samplePlate(tVegas, wx, 132.0, 0.00, 0.13, uv), samplePlate(tSofi, wx, 148.5, 0.00, 0.13, uv), wSF);
-        } else if (wWrapR > 0.001) {
-          col = mix(samplePlate(tSofi, wx, 148.5, 0.00, 0.13, uv), samplePlate(tMelbourne, wx, 165.0, -0.02, 0.13, uv), wWrapR);
-        } else {
+        } else if (wD3 < 0.001) {
           col = samplePlate(tSofi, wx, 148.5, 0.00, 0.13, uv);
+        } else if (wD3 < 0.999) {
+          col = mix(samplePlate(tSofi, wx, 148.5, 0.00, 0.13, uv), samplePlate(tDystopia3, wx, 165.0, 0.00, 0.00, uv), wD3);
+        } else if (wWrapR > 0.001) {
+          col = mix(samplePlate(tDystopia3, wx, 165.0, 0.00, 0.00, uv), samplePlate(tMelbourne, wx, 181.5, -0.02, 0.13, uv), wWrapR);
+        } else {
+          col = samplePlate(tDystopia3, wx, 165.0, 0.00, 0.00, uv);
         }
 
-        float seamWrap = exp(-pow((wx + 41.25) / 2.2, 2.0)) + exp(-pow((wx - 156.75) / 2.2, 2.0));
+        float seamWrap = exp(-pow((wx + 41.25) / 2.2, 2.0)) + exp(-pow((wx - 173.25) / 2.2, 2.0));
         float seamM  = exp(-pow((wx + 24.75) / 2.2, 2.0));
         float seam0  = exp(-pow((wx +  8.25) / 2.2, 2.0));
         float seam1  = exp(-pow((wx -  8.25) / 2.2, 2.0));
@@ -388,7 +397,8 @@ function buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangn
         float seam7  = exp(-pow((wx - 107.25) / 2.2, 2.0));
         float seam8  = exp(-pow((wx - 123.75) / 2.2, 2.0));
         float seam9  = exp(-pow((wx - 140.25) / 2.2, 2.0));
-        col *= 1.0 - (seamWrap + seamM + seam0 + seam1 + seam2 + seam3 + seam4 + seam5 + seam6 + seam7 + seam8 + seam9) * 0.34 * smoothstep(0.18, 0.55, uv.y);
+        float seam10 = exp(-pow((wx - 156.75) / 2.2, 2.0));
+        col *= 1.0 - (seamWrap + seamM + seam0 + seam1 + seam2 + seam3 + seam4 + seam5 + seam6 + seam7 + seam8 + seam9 + seam10) * 0.34 * smoothstep(0.18, 0.55, uv.y);
 
         // Crisp photographic contrast through ACESFilmicToneMapping
         col = pow(max(col, vec3(0.0)), vec3(1.06)) * 1.12;
@@ -613,7 +623,7 @@ function build3DStreetlamps() {
 function buildWorldAtmosphere() {
   // 520 floating 3D bokeh orbs & diamond stardust spanning the ENTIRE 12-stop 3D boulevard volume
   // (X = -41.25 .. +156.75, Z = -5.5 .. +3.2) so real 3D particles drift across the camera lens on every swipe!
-  const count = 520;
+  const count = 560;
   const pos = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
@@ -621,7 +631,7 @@ function buildWorldAtmosphere() {
   const c = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
-    const x = -41.25 + Math.random() * 198.0;
+    const x = -41.25 + Math.random() * 214.5;
     const y = -2.2 + Math.random() * 6.4;
     const z = -5.5 + Math.random() * 8.6;
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
@@ -651,8 +661,10 @@ function buildWorldAtmosphere() {
       c.setHex(i % 4 === 0 ? 0xffe8f4 : i % 3 === 0 ? 0xff2a85 : i % 3 === 1 ? 0xff66b8 : 0xff9ad0);
     } else if (x < 140.25) {
       c.setHex(i % 4 === 0 ? 0xfff8dc : i % 3 === 0 ? 0xffd43b : i % 3 === 1 ? 0xff4fd8 : 0xffaa33);
-    } else {
+    } else if (x < 156.75) {
       c.setHex(i % 4 === 0 ? 0xf2f7ff : i % 3 === 0 ? 0x4da6ff : i % 3 === 1 ? 0xb388ff : 0x8ce6ff);
+    } else {
+      c.setHex(i % 4 === 0 ? 0xfff1e6 : i % 3 === 0 ? 0xff6a1a : i % 3 === 1 ? 0x00e5ff : 0xff9e44);
     }
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
@@ -672,8 +684,8 @@ function buildWorldAtmosphere() {
       varying vec3 vColor; varying float vTw;
       void main() {
         vec3 p = position;
-        // Wrap floating 3D stardust seamlessly around uCamX across the 198.0-unit 360° boulevard!
-        p.x = uCamX + mod(p.x - uCamX + 99.0, 198.0) - 99.0;
+        // Wrap floating 3D stardust seamlessly around uCamX across the 214.5-unit 360° boulevard!
+        p.x = uCamX + mod(p.x - uCamX + 107.25, 214.5) - 107.25;
         p.x += sin(uTime * 0.45 + aPhase) * 0.16;
         p.y += sin(uTime * 0.65 + aPhase * 1.4) * 0.18;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -717,9 +729,9 @@ export async function buildContinuousWorld(onProgress) {
   onProgress?.(0.18, 'BUILDING 3D BOULEVARD');
   const [
     tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica,
-    tSeoulBm, tSeoulBp, tVegas, tSofi,
+    tSeoulBm, tSeoulBp, tVegas, tSofi, tDystopia3,
     tKylieFg, tSkzFg, tLisaFg, tJennieFg, tClaudiaHolo, tClaudiaRed, tKatseyeFg,
-    tBabymonsterFg, tBlackpinkFg, tBritneyFg, tTaylorFg,
+    tBabymonsterFg, tBlackpinkFg, tBritneyFg, tTaylorFg, tClaudiaAi,
   ] = await Promise.all([
     loadTex(URLS.melbourne),
     loadTex(URLS.sydney),
@@ -733,6 +745,7 @@ export async function buildContinuousWorld(onProgress) {
     loadTex(URLS.seoulBp),
     loadTex(URLS.vegas),
     loadTex(URLS.sofi),
+    loadTex(URLS.dystopia3),
     loadTex(URLS.kylieFg),
     loadTex(URLS.straykidsFg),
     loadTex(URLS.lisaFg),
@@ -744,14 +757,15 @@ export async function buildContinuousWorld(onProgress) {
     loadTex(URLS.blackpinkFg),
     loadTex(URLS.britneyFg),
     loadTex(URLS.taylorFg),
+    loadTex(URLS.claudiaAi),
   ]);
   onProgress?.(0.82, 'LIGHTING 3D WORLD');
 
   const root = new THREE.Group();
   root.name = 'KTap_Continuous_3D_Boulevard';
 
-  // 1. Seamless 198-unit wide 12-district panoramic night boulevard wall at Z = -10.5
-  const pano = buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica, tSeoulBm, tSeoulBp, tVegas, tSofi);
+  // 1. Seamless 214.5-unit wide 13-district panoramic night boulevard wall at Z = -10.5
+  const pano = buildSeamlessPanoramaWall(tMelbourne, tSydney, tPlaza, tBangkok, tGangnam, tDystopia1, tDystopia2, tAmerica, tSeoulBm, tSeoulBp, tVegas, tSofi, tDystopia3);
   root.add(pano.mesh);
 
   // 2. Stop 0 (X = -33.0, Z = -0.8): Foreground standing KYLIE MINOGUE — exact height match to Lisa, Jennie & Claudia (3.39u)!
@@ -825,6 +839,12 @@ export async function buildContinuousWorld(onProgress) {
   });
   root.add(taylor.group);
 
+  // 14. Stop 12 (X = +165.0, Z = -0.8): Foreground CLAUDIA (Working As Intended) in Dystopian AI Sector 03!
+  const claudia3 = buildForegroundArtist(tClaudiaAi, {
+    x: WORLD_STOPS_X[12], z: -0.8, rimColor: '#ff6a1a', scaleH: 3.62, bootYFrac: 0.012, yOff: -0.28,
+  });
+  root.add(claudia3.group);
+
   // 14. Continuous 3D atmospheric bokeh & diamond stardust spanning X = -41.25 .. +156.75, Z = -5.5 .. +3.1
   const atmo = buildWorldAtmosphere();
   root.add(atmo.points);
@@ -859,6 +879,7 @@ export async function buildContinuousWorld(onProgress) {
       blackpink.group.position.x   = wrapNear(WORLD_STOPS_X[9], camX);
       britney.group.position.x     = wrapNear(WORLD_STOPS_X[10], camX);
       taylor.group.position.x      = wrapNear(WORLD_STOPS_X[11], camX);
+      claudia3.group.position.x    = wrapNear(WORLD_STOPS_X[12], camX);
 
       // Sculptural 3D K-TAP gentle hover + subtle 3D yaw turn
       logo.logoGroup.position.y = 0.22 + Math.sin(time * 1.45) * 0.06;
@@ -913,6 +934,10 @@ export async function buildContinuousWorld(onProgress) {
       taylor.fgMat.uniforms.uTime.value = time;
       taylor.reflMat.uniforms.uTime.value = time;
       taylor.fgMesh.position.y = taylor.baseY + Math.sin(time * 1.58 + 5.8) * 0.018;
+
+      claudia3.fgMat.uniforms.uTime.value = time;
+      claudia3.reflMat.uniforms.uTime.value = time;
+      claudia3.fgMesh.position.y = claudia3.baseY + Math.sin(time * 1.60 + 6.4) * 0.018;
     },
   };
 }

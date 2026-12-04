@@ -3,7 +3,7 @@
 
 create table if not exists public.ktap_scores (
   id uuid primary key default gen_random_uuid(),
-  station_id text not null check (station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor')),
+  station_id text not null check (station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor', 'claudia3')),
   difficulty text not null check (difficulty in ('easy', 'normal', 'hard', 'insane')),
   player_name text not null check (char_length(trim(player_name)) between 1 and 16),
   score integer not null check (score >= 0 and score <= 5000000),
@@ -22,7 +22,7 @@ alter table public.ktap_scores
   drop constraint if exists ktap_scores_station_id_check;
 alter table public.ktap_scores
   add constraint ktap_scores_station_id_check
-  check (station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor'));
+  check (station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor', 'claudia3'));
 
 alter table public.ktap_scores enable row level security;
 
@@ -39,7 +39,7 @@ create policy "KTap public insert scores"
   on public.ktap_scores for insert
   to anon, authenticated
   with check (
-    station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor')
+    station_id in ('kylie', 'straykids', 'lisa', 'jennie', 'claudia', 'claudia2', 'katseye', 'babymonster', 'blackpink', 'britney', 'taylor', 'claudia3')
     and difficulty in ('easy', 'normal', 'hard', 'insane')
     and char_length(trim(player_name)) between 1 and 16
     and score >= 0 and score <= 5000000

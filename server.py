@@ -26,6 +26,7 @@ ALLOWED_CHARTS = {
     "blackpink_jump_chart.json",
     "britney_hold_it_chart.json",
     "taylor_ready_chart.json",
+    "claudia_working_chart.json",
 }
 
 mimetypes.add_type("model/gltf-binary", ".glb")

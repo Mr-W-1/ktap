@@ -255,6 +255,28 @@ export const STATIONS = [
       focusY: 0.5,
     },
   },
+  {
+    id: 'claudia3',
+    artist: 'CLAUDIA',
+    city: 'SECTOR 03',
+    cityLocal: 'AI 코어',
+    title: 'WORKING AS INTENDED',
+    scene: 'dystopia3',
+    accent: '#ff6a1a',
+    accent2: '#00e5ff',
+    song: {
+      audio: u('../assets/sound/claudia_working.mp3'),
+      chart: u('../assets/sound/claudia_working_chart.json'),
+      end: 269.0,
+      quickEnd: 24.0,
+      bgLayout: 'cinema-reflect',
+      bgImage: u('../assets/scenes/claudia_working_poster.jpg'),
+      bgVideo: [u('../assets/video/claudia_working_web.mp4')],
+      bgVideoCandidates: [u('../assets/video/claudia_working_web.mp4')],
+      focusX: 0.5,
+      focusY: 0.5,
+    },
+  },
 ];
 
 export const DIFFICULTY = {
